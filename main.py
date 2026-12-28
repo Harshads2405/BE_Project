@@ -190,6 +190,14 @@ def patient_dashboard_page():
     return render_template('patient_dashboard.html')
 
 
+@app.route('/dashboard/patient/history')
+@login_required
+def patient_history_page():
+    if current_user.role != 'patient':
+        return render_template('index.html', message='Patient access required')
+    return render_template('patient_history.html')
+
+
 @app.route('/dashboard/doctor')
 @login_required
 def doctor_dashboard_page():

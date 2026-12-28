@@ -54,3 +54,5 @@ Added access-controlled medical-document downloads, path-bound private storage c
 Added database-backed patient and doctor dashboard APIs, plus paginated medical-history timeline retrieval with visit-type and date filters.
 
 Added responsive patient, doctor, and administrator dashboard pages with API-backed loading, empty states, and error states.
+
+Added patient history timeline UI with expandable encounters, visit-type/date filters, pagination, and dashboard navigation.
