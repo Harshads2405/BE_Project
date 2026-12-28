@@ -70,3 +70,5 @@ Expanded authorization tests and updated testing/deployment documentation with m
 Added `.env.example`, current API documentation, local setup instructions, and a security handoff summary.
 
 Added the audit-log model and reusable audit-event helper; event wiring and audit-monitoring UI remain follow-up work.
+
+Added global authenticated API-mutation audit capture, admin audit-log pagination, and baseline security headers. Final technical verification completed with the existing automated suite.

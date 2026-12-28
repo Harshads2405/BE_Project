@@ -2,7 +2,7 @@
 
 import os
 from datetime import timedelta
-from flask import Flask, request, render_template, jsonify  # Import jsonify
+from flask import Flask, request, render_template, jsonify, g
 from flask_login import LoginManager
 from flask_login import current_user, login_required
 from flask_migrate import Migrate
@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 import pickle
 from auth_routes import auth_bp, limiter, _active_grant
-from ehr_models import db, User, PatientProfile, AIAssessment
+from ehr_models import db, User, PatientProfile, AIAssessment, AuditLog
 
 
 # Initializing the Flask Application
@@ -36,6 +36,27 @@ def load_user(user_id):
 
 
 app.register_blueprint(auth_bp)
+
+
+@app.after_request
+def security_and_audit_headers(response):
+    response.headers.setdefault("X-Content-Type-Options", "nosniff")
+    response.headers.setdefault("X-Frame-Options", "DENY")
+    response.headers.setdefault("Referrer-Policy", "no-referrer")
+    response.headers.setdefault("Content-Security-Policy", "default-src 'self' https://cdn.jsdelivr.net; img-src 'self' data:; script-src 'self' https://cdn.jsdelivr.net 'unsafe-inline'; style-src 'self' https://cdn.jsdelivr.net 'unsafe-inline'")
+    if request.path.startswith("/api/") and request.method in {"POST", "PATCH", "PUT", "DELETE"} and request.endpoint not in {"login", "register_patient", "register_doctor"}:
+        actor_id = getattr(g, "audit_actor_id", None)
+        if actor_id:
+            db.session.add(AuditLog(actor_user_id=actor_id, action="api_mutation", resource_type="endpoint",
+                                    resource_id=request.endpoint, ip_address=request.remote_addr,
+                                    metadata_json={"method": request.method, "status": response.status_code}))
+            db.session.commit()
+    return response
+
+
+@app.before_request
+def capture_audit_actor():
+    g.audit_actor_id = current_user.id if current_user.is_authenticated else None
 
 
 # Loading Datasets
@@ -242,6 +263,20 @@ def list_ai_assessments():
                                      'possible_conditions': x.possible_conditions,
                                      'model_version': x.model_version, 'review_status': x.review_status,
                                      'created_at': x.created_at.isoformat()} for x in items]})
+
+
+@app.get('/api/admin/audit-logs')
+@login_required
+def admin_audit_logs():
+    if current_user.role != 'admin':
+        return jsonify({'error': 'Administrator access required'}), 403
+    page = max(request.args.get('page', 1, type=int), 1)
+    pagination = AuditLog.query.order_by(AuditLog.created_at.desc()).paginate(page=page, per_page=50, error_out=False)
+    return jsonify({'logs': [{'id': x.id, 'actor_user_id': x.actor_user_id, 'action': x.action,
+                              'resource_type': x.resource_type, 'resource_id': x.resource_id,
+                              'ip_address': x.ip_address, 'created_at': x.created_at.isoformat()}
+                             for x in pagination.items],
+                    'pagination': {'page': pagination.page, 'pages': pagination.pages, 'total': pagination.total}})
 
 
 @app.post('/api/ai/assessments/<int:assessment_id>/review')

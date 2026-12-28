@@ -11,5 +11,6 @@ Implemented API groups:
 - Reports: laboratory tests, private document upload/download, admissions, and discharge PDF.
 - Dashboards: `/api/auth/patient/dashboard`, `/api/auth/doctor/dashboard`, `/api/auth/admin/dashboard`.
 - AI: `/api/ai/assessments` and clinician review of an assessment.
+- Administration: `/api/admin/audit-logs` for authorized audit monitoring.
 
 State-changing authenticated requests require the session CSRF token in `X-CSRF-Token`. Clinical endpoints enforce role, patient consent, hospital affiliation, and object-level ownership. Responses use JSON errors such as `{ "error": "message" }` with appropriate HTTP status codes.

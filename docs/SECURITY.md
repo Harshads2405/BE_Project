@@ -7,3 +7,5 @@ Development and testing must use synthetic data. DPDP Act and ABDM applicability
 Current safeguards include password hashing, session cookies, role checks, object-level patient ownership, consent grants, CSRF headers for authenticated mutations, rate limits, private randomized upload names, MIME/size/signature validation, and audit-friendly timestamps. A production review is still required for encryption at rest, key management, mail delivery, malware scanning, backups, monitoring, and legal compliance.
 
 Audit-log persistence is included for the next migration. Application actions should record actor, resource, IP address, metadata, and timestamp; production deployments must protect audit records from ordinary user modification.
+
+The application now adds baseline security headers and captures authenticated API mutations without storing request bodies or passwords. This is not a substitute for a dedicated SIEM, immutable audit storage, or penetration test.
