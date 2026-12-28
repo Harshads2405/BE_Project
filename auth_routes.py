@@ -714,6 +714,60 @@ def discharge_admission(admission_id):
     return jsonify({"discharge_summary_id": item.id}), 201
 
 
+@auth_bp.get("/documents/<int:document_id>/download")
+@login_required
+def download_medical_document(document_id):
+    document = MedicalDocument.query.get_or_404(document_id)
+    patient = PatientProfile.query.get(document.patient_id)
+    allowed = False
+    if current_user.role == "patient":
+        allowed = bool(current_user.patient_profile and current_user.patient_profile.id == patient.id)
+    elif current_user.role == "doctor":
+        _, grant = _active_grant(patient.patient_id, current_user.doctor_profile.id)
+        allowed = bool(grant)
+    if not allowed:
+        return _json_error("Access denied", 403)
+    folder = Path(os.environ.get("PRIVATE_UPLOAD_DIR", "private_uploads")).resolve()
+    target = (folder / document.stored_name).resolve()
+    if target.parent != folder or not target.is_file():
+        return _json_error("Document is unavailable", 404)
+    return send_file(target, mimetype=document.mime_type, as_attachment=True,
+                     download_name=document.original_name)
+
+
+@auth_bp.get("/admissions/<int:admission_id>/discharge.pdf")
+@login_required
+def discharge_pdf(admission_id):
+    admission = HospitalAdmission.query.get_or_404(admission_id)
+    patient = PatientProfile.query.get(admission.patient_id)
+    allowed = bool(current_user.role == "patient" and current_user.patient_profile and
+                   current_user.patient_profile.id == patient.id)
+    if current_user.role == "doctor":
+        _, grant = _active_grant(patient.patient_id, current_user.doctor_profile.id)
+        allowed = bool(grant)
+    if not allowed:
+        return _json_error("Access denied", 403)
+    summary = DischargeSummary.query.filter_by(admission_id=admission.id).first_or_404()
+    buffer = BytesIO()
+    pdf = canvas.Canvas(buffer, pagesize=letter)
+    pdf.setTitle(f"Discharge summary {admission.id}")
+    pdf.drawString(72, 750, "Hospital Discharge Summary")
+    pdf.drawString(72, 730, f"Admission ID: {admission.id}")
+    y = 695
+    fields = [("Final diagnosis", summary.final_diagnosis), ("Summary", summary.summary),
+              ("Treatment provided", summary.treatment_provided), ("Condition at discharge", summary.condition_at_discharge),
+              ("Discharge medications", summary.discharge_medications), ("Dietary instructions", summary.dietary_instructions),
+              ("Activity restrictions", summary.activity_restrictions), ("Follow-up instructions", summary.follow_up_instructions)]
+    for label, value in fields:
+        if value:
+            pdf.drawString(72, y, f"{label}: {str(value)[:110]}")
+            y -= 20
+    pdf.save()
+    buffer.seek(0)
+    return send_file(buffer, mimetype="application/pdf", as_attachment=True,
+                     download_name=f"discharge-{admission.id}.pdf")
+
+
 @auth_bp.get("/patients/<patient_id>/allergies")
 @login_required
 def patient_allergies(patient_id):
