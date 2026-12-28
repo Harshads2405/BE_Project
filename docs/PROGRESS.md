@@ -18,8 +18,6 @@
 - Added administrator doctor-verification endpoint and `create_admin.py` bootstrap command.
 - Added Flask-Migrate integration and pinned Phase 2 dependencies.
 
-Remaining Phase 2 work: formal migration files, CSRF protection for browser forms, password-reset flow, rate-limit decorators, administrator dashboard, broader validation, and a full automated test suite.
-
-Additional Phase 2 progress: password reset tokens, admin dashboard counts, and the password-reset migration are now implemented. Reset-token delivery remains intentionally development-only until an approved mail relay is configured.
+Remaining Phase 2 work: CSRF protection for browser forms, broader validation, and a full automated test suite. Password-reset token handling, admin dashboard counts, rate limits, and migrations are implemented. Reset-token delivery remains intentionally development-only until an approved mail relay is configured.
 
 Phase 3 is not started.
