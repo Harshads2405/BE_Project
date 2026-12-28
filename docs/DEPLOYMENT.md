@@ -11,3 +11,5 @@ python main.py
 ```
 
 For production, set `DATABASE_URL`, `SECRET_KEY`, `COOKIE_SECURE=1`, and `PRIVATE_UPLOAD_DIR` through the deployment environment. Never serve `private_uploads/` as static content.
+
+`FLASK_DEBUG` defaults to `0` and must remain disabled in production.
