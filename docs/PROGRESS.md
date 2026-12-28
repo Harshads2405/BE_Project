@@ -52,3 +52,5 @@ Added access-controlled medical-document downloads, path-bound private storage c
 ## Phase 7 — In progress
 
 Added database-backed patient and doctor dashboard APIs, plus paginated medical-history timeline retrieval with visit-type and date filters.
+
+Added responsive patient, doctor, and administrator dashboard pages with API-backed loading, empty states, and error states.

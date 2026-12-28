@@ -1,0 +1,13 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Patient Dashboard</title>
+<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.1/dist/css/bootstrap.min.css" rel="stylesheet"></head>
+<body class="bg-light"><main class="container py-4"><h1>Patient Dashboard</h1><p class="text-muted">Your health record overview</p>
+<div id="status" class="alert alert-info">Loading...</div><div id="cards" class="row g-3"></div><h2 class="mt-4">Recent consultations</h2><div id="visits" class="list-group"></div></main>
+<script>
+fetch('/api/auth/patient/dashboard').then(async r=>{if(!r.ok)throw new Error(await r.text());return r.json()}).then(d=>{
+ document.getElementById('status').remove();
+ const cards=[['Total visits',d.total_visits],['Active prescriptions',d.active_prescriptions],['Allergies',d.known_allergies],['Reports',d.reports]];
+ document.getElementById('cards').innerHTML=cards.map(x=>`<div class="col-6 col-lg-3"><div class="card p-3"><small>${x[0]}</small><h2>${x[1]}</h2></div></div>`).join('');
+ document.getElementById('visits').innerHTML=d.recent_consultations.length?d.recent_consultations.map(v=>`<div class="list-group-item">${v.type} — ${new Date(v.date).toLocaleString()} <span class="badge bg-secondary">${v.status}</span></div>`).join(''):'<div class="alert alert-secondary">No consultations recorded.</div>';
+}).catch(e=>document.getElementById('status').className='alert alert-danger',document.getElementById('status').textContent='Unable to load dashboard.');
+</script></body></html>

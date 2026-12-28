@@ -4,6 +4,7 @@ import os
 from datetime import timedelta
 from flask import Flask, request, render_template, jsonify  # Import jsonify
 from flask_login import LoginManager
+from flask_login import current_user, login_required
 from flask_migrate import Migrate
 import numpy as np
 import pandas as pd
@@ -179,6 +180,30 @@ def home():
                                    workout=workout)
     
     return render_template('index.html', symptom_options=sorted(symptoms_dict))
+
+
+@app.route('/dashboard/patient')
+@login_required
+def patient_dashboard_page():
+    if current_user.role != 'patient':
+        return render_template('index.html', message='Patient access required')
+    return render_template('patient_dashboard.html')
+
+
+@app.route('/dashboard/doctor')
+@login_required
+def doctor_dashboard_page():
+    if current_user.role != 'doctor':
+        return render_template('index.html', message='Doctor access required')
+    return render_template('doctor_dashboard.html')
+
+
+@app.route('/dashboard/admin')
+@login_required
+def admin_dashboard_page():
+    if current_user.role != 'admin':
+        return render_template('index.html', message='Administrator access required')
+    return render_template('admin_dashboard.html')
 
 #Flask Routes (Web Pages)
 
