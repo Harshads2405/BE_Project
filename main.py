@@ -1,13 +1,43 @@
 #Importing Required Libraries
 
+import os
+from datetime import timedelta
 from flask import Flask, request, render_template, jsonify  # Import jsonify
+from flask_login import LoginManager
+from flask_migrate import Migrate
 import numpy as np
 import pandas as pd
 import pickle
+from auth_routes import auth_bp
+from ehr_models import db, User
 
 
 # Initializing the Flask Application
 app = Flask(__name__)
+app.config.update(
+    SECRET_KEY=os.environ.get("SECRET_KEY", "dev-only-change-this-secret"),
+    SQLALCHEMY_DATABASE_URI=os.environ.get("DATABASE_URL", "sqlite:///healthcare.db"),
+    SQLALCHEMY_TRACK_MODIFICATIONS=False,
+    PERMANENT_SESSION_LIFETIME=timedelta(minutes=30),
+    SESSION_COOKIE_HTTPONLY=True,
+    SESSION_COOKIE_SAMESITE="Lax",
+    SESSION_COOKIE_SECURE=os.environ.get("COOKIE_SECURE", "0") == "1",
+)
+db.init_app(app)
+migrate = Migrate(app, db)
+login_manager = LoginManager(app)
+
+
+@login_manager.user_loader
+def load_user(user_id):
+    return db.session.get(User, int(user_id))
+
+
+app.register_blueprint(auth_bp)
+
+
+with app.app_context():
+    db.create_all()
 
 
 

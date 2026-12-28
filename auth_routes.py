@@ -1,0 +1,104 @@
+from datetime import datetime
+import re
+
+from flask import Blueprint, jsonify, request, session
+from flask_login import current_user, login_required, login_user, logout_user
+
+from ehr_models import db, DoctorProfile, PatientProfile, User
+
+auth_bp = Blueprint("auth", __name__, url_prefix="/api/auth")
+EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
+
+
+def _json_error(message, status=400):
+    return jsonify({"error": message}), status
+
+
+@auth_bp.post("/register/patient")
+def register_patient():
+    data = request.get_json(silent=True) or request.form
+    email = (data.get("email") or "").strip().lower()
+    password = data.get("password") or ""
+    name = (data.get("full_name") or "").strip()
+    if not EMAIL_RE.match(email) or len(password) < 12 or not name:
+        return _json_error("full_name, valid email, and a password of at least 12 characters are required")
+    if User.query.filter_by(email=email).first():
+        return _json_error("An account with that email already exists", 409)
+    user = User(email=email, role="patient")
+    user.set_password(password)
+    profile = PatientProfile(user=user, patient_id=PatientProfile.new_public_id(), full_name=name,
+                             mobile=data.get("mobile"), gender=data.get("gender"),
+                             blood_group=data.get("blood_group"))
+    db.session.add(user)
+    db.session.add(profile)
+    db.session.commit()
+    return jsonify({"patient_id": profile.patient_id, "message": "Patient registered"}), 201
+
+
+@auth_bp.post("/register/doctor")
+def register_doctor():
+    data = request.get_json(silent=True) or request.form
+    email = (data.get("email") or "").strip().lower()
+    password = data.get("password") or ""
+    name = (data.get("full_name") or "").strip()
+    registration = (data.get("registration_number") or "").strip()
+    if not EMAIL_RE.match(email) or len(password) < 12 or not name or not registration:
+        return _json_error("full_name, email, password, and registration_number are required")
+    if User.query.filter_by(email=email).first():
+        return _json_error("An account with that email already exists", 409)
+    user = User(email=email, role="doctor")
+    user.set_password(password)
+    profile = DoctorProfile(user=user, doctor_id=f"DOC-{datetime.utcnow().year}-{User.query.count()+1:06d}",
+                            full_name=name, registration_number=registration)
+    db.session.add(user)
+    db.session.add(profile)
+    db.session.commit()
+    return jsonify({"doctor_id": profile.doctor_id, "verification_status": "pending"}), 201
+
+
+@auth_bp.post("/login")
+def login():
+    data = request.get_json(silent=True) or request.form
+    identifier = (data.get("identifier") or data.get("email") or "").strip().lower()
+    password = data.get("password") or ""
+    user = User.query.filter_by(email=identifier).first()
+    if not user and identifier.upper().startswith("PAT-"):
+        profile = PatientProfile.query.filter_by(patient_id=identifier.upper()).first()
+        user = profile.user if profile else None
+    if not user or user.status != "active" or not user.check_password(password):
+        return _json_error("Invalid credentials", 401)
+    if user.role == "doctor" and user.doctor_profile.verification_status != "verified":
+        return _json_error("Doctor account is awaiting administrator verification", 403)
+    login_user(user, remember=False, fresh=True)
+    session.permanent = True
+    return jsonify({"message": "Logged in", "role": user.role})
+
+
+@auth_bp.post("/logout")
+@login_required
+def logout():
+    logout_user()
+    return jsonify({"message": "Logged out"})
+
+
+@auth_bp.get("/me")
+@login_required
+def me():
+    result = {"id": current_user.id, "email": current_user.email, "role": current_user.role}
+    if current_user.patient_profile:
+        result["patient_id"] = current_user.patient_profile.patient_id
+    if current_user.doctor_profile:
+        result.update({"doctor_id": current_user.doctor_profile.doctor_id,
+                       "verification_status": current_user.doctor_profile.verification_status})
+    return jsonify(result)
+
+
+@auth_bp.post("/admin/doctors/<int:doctor_id>/verify")
+@login_required
+def verify_doctor(doctor_id):
+    if current_user.role != "admin":
+        return _json_error("Administrator access required", 403)
+    doctor = DoctorProfile.query.get_or_404(doctor_id)
+    doctor.verification_status = "verified"
+    db.session.commit()
+    return jsonify({"doctor_id": doctor.doctor_id, "verification_status": "verified"})
