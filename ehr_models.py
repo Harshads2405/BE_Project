@@ -136,6 +136,7 @@ class MedicalEncounter(db.Model):
     chief_complaint = db.Column(db.Text)
     reason_for_visit = db.Column(db.Text)
     status = db.Column(db.String(20), nullable=False, default="draft")
+    finalized_at = db.Column(db.DateTime)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
 
 
@@ -216,4 +217,14 @@ class ChronicCondition(db.Model):
     condition_name = db.Column(db.String(255), nullable=False)
     diagnosed_date = db.Column(db.Date)
     notes = db.Column(db.Text)
+
+
+class RecordRevision(db.Model):
+    __tablename__ = "record_revisions"
+    id = db.Column(db.Integer, primary_key=True)
+    encounter_id = db.Column(db.Integer, db.ForeignKey("medical_encounters.id"), nullable=False, index=True)
+    author_doctor_id = db.Column(db.Integer, db.ForeignKey("doctor_profiles.id"), nullable=False)
+    reason = db.Column(db.Text, nullable=False)
+    changes = db.Column(db.JSON, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
 

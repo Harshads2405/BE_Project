@@ -34,3 +34,5 @@ Phase 3 is not started.
 Clinical encounters and medical-record endpoints have not started.
 
 Clinical encounter foundation is now in progress: encounters, symptoms, vitals, examinations, diagnoses, treatments, allergies, chronic conditions, authorized encounter creation, and patient history retrieval were added.
+
+Added draft/finalized encounter lifecycle, append-only amendment records, allergy and chronic-condition endpoints, and migration support for record revisions.

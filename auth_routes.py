@@ -14,7 +14,7 @@ from ehr_models import (db, DoctorProfile, PatientProfile, PasswordResetToken, U
                         Hospital, DoctorHospitalAffiliation, PatientAccessRequest,
                         PatientAccessGrant, MedicalEncounter, EncounterSymptom,
                         VitalSign, MedicalExamination, Diagnosis, TreatmentRecord,
-                        PatientAllergy, ChronicCondition)
+                        PatientAllergy, ChronicCondition, RecordRevision)
 
 auth_bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 limiter = Limiter(key_func=get_remote_address, storage_uri="memory://")
@@ -402,6 +402,84 @@ def patient_history(patient_id):
         {"id": x.id, "encounter_type": x.encounter_type, "encounter_at": x.encounter_at.isoformat(),
          "chief_complaint": x.chief_complaint, "status": x.status} for x in records
     ]})
+
+
+@auth_bp.post("/patients/<patient_id>/allergies")
+@login_required
+def add_allergy(patient_id):
+    if current_user.role != "doctor" or not current_user.doctor_profile:
+        return _json_error("Doctor access required", 403)
+    csrf_error = _require_csrf()
+    if csrf_error:
+        return csrf_error
+    patient, grant = _active_grant(patient_id, current_user.doctor_profile.id)
+    if not patient or not grant:
+        return _json_error("Active patient consent is required", 403)
+    data = request.get_json(silent=True) or {}
+    if not data.get("allergen") or not data.get("allergy_type"):
+        return _json_error("allergen and allergy_type are required")
+    item = PatientAllergy(patient_id=patient.id, allergen=data["allergen"], allergy_type=data["allergy_type"],
+                          severity=data.get("severity"), reaction=data.get("reaction"))
+    db.session.add(item)
+    db.session.commit()
+    return jsonify({"allergy_id": item.id}), 201
+
+
+@auth_bp.post("/patients/<patient_id>/chronic-conditions")
+@login_required
+def add_chronic_condition(patient_id):
+    if current_user.role != "doctor" or not current_user.doctor_profile:
+        return _json_error("Doctor access required", 403)
+    csrf_error = _require_csrf()
+    if csrf_error:
+        return csrf_error
+    patient, grant = _active_grant(patient_id, current_user.doctor_profile.id)
+    if not patient or not grant:
+        return _json_error("Active patient consent is required", 403)
+    data = request.get_json(silent=True) or {}
+    if not data.get("condition_name"):
+        return _json_error("condition_name is required")
+    item = ChronicCondition(patient_id=patient.id, condition_name=data["condition_name"], notes=data.get("notes"))
+    db.session.add(item)
+    db.session.commit()
+    return jsonify({"condition_id": item.id}), 201
+
+
+@auth_bp.post("/encounters/<int:encounter_id>/finalize")
+@login_required
+def finalize_encounter(encounter_id):
+    if current_user.role != "doctor" or not current_user.doctor_profile:
+        return _json_error("Doctor access required", 403)
+    csrf_error = _require_csrf()
+    if csrf_error:
+        return csrf_error
+    encounter = MedicalEncounter.query.filter_by(id=encounter_id, doctor_id=current_user.doctor_profile.id).first_or_404()
+    if encounter.status == "finalized":
+        return _json_error("Encounter is already finalized", 409)
+    encounter.status = "finalized"
+    encounter.finalized_at = datetime.utcnow()
+    db.session.commit()
+    return jsonify({"encounter_id": encounter.id, "status": encounter.status,
+                    "finalized_at": encounter.finalized_at.isoformat()})
+
+
+@auth_bp.post("/encounters/<int:encounter_id>/amendments")
+@login_required
+def amend_encounter(encounter_id):
+    if current_user.role != "doctor" or not current_user.doctor_profile:
+        return _json_error("Doctor access required", 403)
+    csrf_error = _require_csrf()
+    if csrf_error:
+        return csrf_error
+    encounter = MedicalEncounter.query.filter_by(id=encounter_id, doctor_id=current_user.doctor_profile.id).first_or_404()
+    data = request.get_json(silent=True) or {}
+    if not data.get("reason") or not isinstance(data.get("changes"), dict):
+        return _json_error("reason and changes object are required")
+    revision = RecordRevision(encounter_id=encounter.id, author_doctor_id=current_user.doctor_profile.id,
+                              reason=data["reason"], changes=data["changes"])
+    db.session.add(revision)
+    db.session.commit()
+    return jsonify({"revision_id": revision.id, "encounter_id": encounter.id}), 201
 
 
 @auth_bp.post("/access-requests/<int:request_id>/approve")
