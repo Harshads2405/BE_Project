@@ -10,7 +10,7 @@ from main import app, db
 
 @pytest.fixture()
 def client():
-    app.config.update(TESTING=True, WTF_CSRF_ENABLED=False)
+    app.config.update(TESTING=True, WTF_CSRF_ENABLED=False, RATELIMIT_ENABLED=False)
     with app.app_context():
         db.drop_all()
         db.create_all()
