@@ -22,7 +22,7 @@ from ehr_models import (db, DoctorProfile, PatientProfile, PasswordResetToken, U
                         VitalSign, MedicalExamination, Diagnosis, TreatmentRecord,
                         PatientAllergy, ChronicCondition, RecordRevision,
                         Prescription, PrescriptionItem, LaboratoryTest,
-                        MedicalDocument, HospitalAdmission, DischargeSummary)
+                        MedicalDocument, HospitalAdmission, DischargeSummary, AuditLog)
 
 auth_bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 limiter = Limiter(key_func=get_remote_address, storage_uri="memory://")
@@ -31,6 +31,13 @@ EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 def _json_error(message, status=400):
     return jsonify({"error": message}), status
+
+
+def audit(action, resource_type, resource_id=None, metadata=None):
+    actor_id = current_user.id if current_user.is_authenticated else None
+    db.session.add(AuditLog(actor_user_id=actor_id, action=action, resource_type=resource_type,
+                            resource_id=str(resource_id) if resource_id is not None else None,
+                            ip_address=request.remote_addr, metadata_json=metadata or {}))
 
 
 def _csrf_valid():
