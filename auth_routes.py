@@ -1,6 +1,7 @@
 from datetime import datetime, timedelta
 import os
 import secrets
+from io import BytesIO
 import re
 
 from flask import Blueprint, jsonify, request, session
@@ -9,6 +10,9 @@ from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask import session
 import hmac
+from flask import send_file
+from reportlab.lib.pagesizes import letter
+from reportlab.pdfgen import canvas
 
 from ehr_models import (db, DoctorProfile, PatientProfile, PasswordResetToken, User,
                         Hospital, DoctorHospitalAffiliation, PatientAccessRequest,
@@ -531,6 +535,81 @@ def finalize_prescription(prescription_id):
     prescription.finalized_at = datetime.utcnow()
     db.session.commit()
     return jsonify({"prescription_id": prescription.prescription_id, "status": prescription.status})
+
+
+@auth_bp.post("/prescriptions/<prescription_id>/items/<int:item_id>/status")
+@login_required
+def update_medication_status(prescription_id, item_id):
+    if current_user.role != "doctor" or not current_user.doctor_profile:
+        return _json_error("Doctor access required", 403)
+    csrf_error = _require_csrf()
+    if csrf_error:
+        return csrf_error
+    prescription = Prescription.query.filter_by(prescription_id=prescription_id,
+                                                 doctor_id=current_user.doctor_profile.id).first_or_404()
+    if prescription.status != "finalized":
+        return _json_error("Only finalized prescriptions can have medication status updated", 409)
+    item = PrescriptionItem.query.filter_by(id=item_id, prescription_id=prescription.id).first_or_404()
+    status = (request.get_json(silent=True) or {}).get("status")
+    if status not in {"prescribed", "active", "completed", "discontinued", "on_hold"}:
+        return _json_error("Invalid medication status")
+    item.status = status
+    db.session.commit()
+    return jsonify({"item_id": item.id, "status": item.status})
+
+
+def _prescription_allowed(prescription):
+    if current_user.role == "patient":
+        return bool(current_user.patient_profile and current_user.patient_profile.id == prescription.patient_id)
+    if current_user.role == "doctor":
+        return current_user.doctor_profile and current_user.doctor_profile.id == prescription.doctor_id
+    return False
+
+
+@auth_bp.get("/patients/<patient_id>/prescriptions")
+@login_required
+def prescription_history(patient_id):
+    patient = PatientProfile.query.filter_by(patient_id=patient_id.upper()).first_or_404()
+    if current_user.role == "patient":
+        allowed = current_user.patient_profile and current_user.patient_profile.id == patient.id
+    elif current_user.role == "doctor":
+        _, grant = _active_grant(patient_id, current_user.doctor_profile.id)
+        allowed = bool(grant)
+    else:
+        allowed = False
+    if not allowed:
+        return _json_error("Access denied", 403)
+    prescriptions = Prescription.query.filter_by(patient_id=patient.id).order_by(Prescription.created_at.desc()).all()
+    return jsonify({"prescriptions": [{"prescription_id": x.prescription_id, "status": x.status,
+                                       "created_at": x.created_at.isoformat()} for x in prescriptions]})
+
+
+@auth_bp.get("/prescriptions/<prescription_id>/pdf")
+@login_required
+def prescription_pdf(prescription_id):
+    prescription = Prescription.query.filter_by(prescription_id=prescription_id).first_or_404()
+    if not _prescription_allowed(prescription):
+        return _json_error("Access denied", 403)
+    buffer = BytesIO()
+    pdf = canvas.Canvas(buffer, pagesize=letter)
+    pdf.setTitle(f"Prescription {prescription.prescription_id}")
+    pdf.drawString(72, 750, "Healthcare Prescription")
+    pdf.drawString(72, 730, f"Prescription ID: {prescription.prescription_id}")
+    pdf.drawString(72, 715, f"Status: {prescription.status}")
+    y = 680
+    items = PrescriptionItem.query.filter_by(prescription_id=prescription.id).all()
+    for index, item in enumerate(items, 1):
+        text = f"{index}. {item.medicine_name} | {item.strength or ''} | {item.dosage or ''} | {item.frequency or ''} | {item.duration or ''}"
+        pdf.drawString(72, y, text[:110])
+        y -= 18
+        if item.instructions:
+            pdf.drawString(90, y, f"Instructions: {item.instructions}"[:100])
+            y -= 18
+    pdf.drawString(72, y - 20, "This document is issued by an authorized doctor. Follow the clinician's instructions.")
+    pdf.save()
+    buffer.seek(0)
+    return send_file(buffer, mimetype="application/pdf", as_attachment=True,
+                     download_name=f"{prescription.prescription_id}.pdf")
 
 
 @auth_bp.get("/patients/<patient_id>/allergies")
