@@ -1,4 +1,6 @@
-from datetime import datetime
+from datetime import datetime, timedelta
+import os
+import secrets
 import re
 
 from flask import Blueprint, jsonify, request, session
@@ -6,7 +8,7 @@ from flask_login import current_user, login_required, login_user, logout_user
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 
-from ehr_models import db, DoctorProfile, PatientProfile, User
+from ehr_models import db, DoctorProfile, PatientProfile, PasswordResetToken, User
 
 auth_bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 limiter = Limiter(key_func=get_remote_address, storage_uri="memory://")
@@ -87,6 +89,45 @@ def logout():
     return jsonify({"message": "Logged out"})
 
 
+@auth_bp.post("/forgot-password")
+@limiter.limit("3 per hour")
+def forgot_password():
+    data = request.get_json(silent=True) or request.form
+    email = (data.get("email") or "").strip().lower()
+    user = User.query.filter_by(email=email).first()
+    response = {"message": "If the account exists, reset instructions will be sent."}
+    if user:
+        raw_token = secrets.token_urlsafe(32)
+        db.session.add(PasswordResetToken(
+            user_id=user.id,
+            token_hash=PasswordResetToken.digest(raw_token),
+            expires_at=datetime.utcnow() + timedelta(minutes=30),
+        ))
+        db.session.commit()
+        # Never expose reset tokens outside local development.
+        if os.environ.get("APP_ENV") == "development":
+            response["development_reset_token"] = raw_token
+    return jsonify(response)
+
+
+@auth_bp.post("/reset-password")
+@limiter.limit("5 per hour")
+def reset_password():
+    data = request.get_json(silent=True) or request.form
+    token = data.get("token") or ""
+    password = data.get("password") or ""
+    reset = PasswordResetToken.query.filter_by(
+        token_hash=PasswordResetToken.digest(token), used_at=None
+    ).first()
+    if not reset or reset.expires_at < datetime.utcnow() or len(password) < 12:
+        return _json_error("Invalid or expired reset token", 400)
+    user = db.session.get(User, reset.user_id)
+    user.set_password(password)
+    reset.used_at = datetime.utcnow()
+    db.session.commit()
+    return jsonify({"message": "Password reset successfully"})
+
+
 @auth_bp.get("/me")
 @login_required
 def me():
@@ -108,3 +149,16 @@ def verify_doctor(doctor_id):
     doctor.verification_status = "verified"
     db.session.commit()
     return jsonify({"doctor_id": doctor.doctor_id, "verification_status": "verified"})
+
+
+@auth_bp.get("/admin/dashboard")
+@login_required
+def admin_dashboard():
+    if current_user.role != "admin":
+        return _json_error("Administrator access required", 403)
+    return jsonify({
+        "patients": User.query.filter_by(role="patient").count(),
+        "doctors": User.query.filter_by(role="doctor").count(),
+        "verified_doctors": DoctorProfile.query.filter_by(verification_status="verified").count(),
+        "pending_doctors": DoctorProfile.query.filter_by(verification_status="pending").count(),
+    })
