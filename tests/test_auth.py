@@ -70,3 +70,19 @@ def test_patient_cannot_read_another_patient_history(client):
     second = client.post("/api/auth/register/patient", json={"full_name": "Second", "email": "second@example.test", "password": "long-test-password"}).json["patient_id"]
     client.post("/api/auth/login", json={"identifier": second, "password": "long-test-password"})
     assert client.get(f"/api/auth/patients/{first}/history").status_code == 403
+
+
+def test_ai_assessment_is_stored_as_non_diagnostic_support(client):
+    registration = client.post("/api/auth/register/patient", json={"full_name": "AI Patient", "email": "ai@example.test", "password": "long-test-password"})
+    client.post("/api/auth/login", json={"identifier": registration.json["patient_id"], "password": "long-test-password"})
+    response = client.post("/api/ai/assessments", json={"symptoms": ["headache", "nausea"]})
+    assert response.status_code == 201
+    assert "not a confirmed diagnosis" in response.json["disclaimer"]
+    assert len(response.json["possible_conditions"]) == 3
+
+
+def test_ai_assessment_rejects_unknown_symptoms(client):
+    client.post("/api/auth/register/patient", json={"full_name": "AI Patient", "email": "ai-unknown@example.test", "password": "long-test-password"})
+    client.post("/api/auth/login", json={"identifier": "ai-unknown@example.test", "password": "long-test-password"})
+    response = client.post("/api/ai/assessments", json={"symptoms": ["made_up_symptom"]})
+    assert response.status_code == 400
