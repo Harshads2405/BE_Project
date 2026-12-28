@@ -12,7 +12,9 @@ import hmac
 
 from ehr_models import (db, DoctorProfile, PatientProfile, PasswordResetToken, User,
                         Hospital, DoctorHospitalAffiliation, PatientAccessRequest,
-                        PatientAccessGrant)
+                        PatientAccessGrant, MedicalEncounter, EncounterSymptom,
+                        VitalSign, MedicalExamination, Diagnosis, TreatmentRecord,
+                        PatientAllergy, ChronicCondition)
 
 auth_bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 limiter = Limiter(key_func=get_remote_address, storage_uri="memory://")
@@ -328,6 +330,78 @@ def check_patient_access(patient_id):
     if not grant:
         return _json_error("Patient consent is required or has expired", 403)
     return jsonify({"authorized": True, "grant_id": grant.id, "expires_at": grant.expires_at.isoformat()})
+
+
+def _active_grant(patient_id, doctor_id):
+    patient = PatientProfile.query.filter_by(patient_id=patient_id.upper()).first()
+    grant = patient and PatientAccessGrant.query.filter_by(
+        patient_id=patient.id, doctor_id=doctor_id, revoked_at=None
+    ).filter(PatientAccessGrant.expires_at > datetime.utcnow()).first()
+    return patient, grant
+
+
+@auth_bp.post("/encounters")
+@login_required
+def create_encounter():
+    if current_user.role != "doctor" or not current_user.doctor_profile:
+        return _json_error("Doctor access required", 403)
+    csrf_error = _require_csrf()
+    if csrf_error:
+        return csrf_error
+    data = request.get_json(silent=True) or {}
+    patient, grant = _active_grant(data.get("patient_id", ""), current_user.doctor_profile.id)
+    hospital = Hospital.query.filter_by(hospital_id=data.get("hospital_id"), active=True).first()
+    affiliation = hospital and DoctorHospitalAffiliation.query.filter_by(
+        doctor_id=current_user.doctor_profile.id, hospital_id=hospital.id, active=True).first()
+    if not patient or not grant or not hospital or not affiliation:
+        return _json_error("Active patient consent and hospital affiliation are required", 403)
+    if data.get("encounter_type") not in {"OPD", "IPD", "emergency", "follow-up"}:
+        return _json_error("Invalid encounter_type")
+    encounter = MedicalEncounter(patient_id=patient.id, doctor_id=current_user.doctor_profile.id,
+                                 hospital_id=hospital.id, encounter_type=data["encounter_type"],
+                                 department=data.get("department"), chief_complaint=data.get("chief_complaint"),
+                                 reason_for_visit=data.get("reason_for_visit"))
+    db.session.add(encounter)
+    db.session.flush()
+    for item in data.get("symptoms", []):
+        db.session.add(EncounterSymptom(encounter_id=encounter.id, name=item.get("name", ""),
+                                        duration=item.get("duration"), severity=item.get("severity"), notes=item.get("notes")))
+    if data.get("vitals"):
+        db.session.add(VitalSign(encounter_id=encounter.id, **{k: data["vitals"].get(k) for k in
+                         ("temperature_c", "systolic_bp", "diastolic_bp", "heart_rate", "respiratory_rate",
+                          "oxygen_saturation", "weight_kg", "height_cm", "blood_glucose")}))
+    if data.get("examination"):
+        db.session.add(MedicalExamination(encounter_id=encounter.id, **{k: data["examination"].get(k) for k in
+                         ("general_examination", "physical_findings", "clinical_observations", "allergies", "existing_conditions")}))
+    for item in data.get("diagnoses", []):
+        db.session.add(Diagnosis(encounter_id=encounter.id, condition_name=item.get("condition_name", ""),
+                                 diagnosis_type=item.get("diagnosis_type", "provisional"), icd10_code=item.get("icd10_code"),
+                                 severity=item.get("severity"), notes=item.get("notes")))
+    if data.get("treatment"):
+        db.session.add(TreatmentRecord(encounter_id=encounter.id, **{k: data["treatment"].get(k) for k in
+                         ("treatment_plan", "procedures", "instructions")}))
+    db.session.commit()
+    return jsonify({"encounter_id": encounter.id, "status": encounter.status}), 201
+
+
+@auth_bp.get("/patients/<patient_id>/history")
+@login_required
+def patient_history(patient_id):
+    if current_user.role == "patient":
+        if not current_user.patient_profile or current_user.patient_profile.patient_id != patient_id.upper():
+            return _json_error("Access denied", 403)
+    elif current_user.role == "doctor":
+        patient, grant = _active_grant(patient_id, current_user.doctor_profile.id)
+        if not patient or not grant:
+            return _json_error("Active patient consent is required", 403)
+    else:
+        return _json_error("Clinical access required", 403)
+    patient = PatientProfile.query.filter_by(patient_id=patient_id.upper()).first_or_404()
+    records = MedicalEncounter.query.filter_by(patient_id=patient.id).order_by(MedicalEncounter.encounter_at.desc()).all()
+    return jsonify({"patient_id": patient.patient_id, "encounters": [
+        {"id": x.id, "encounter_type": x.encounter_type, "encounter_at": x.encounter_at.isoformat(),
+         "chief_complaint": x.chief_complaint, "status": x.status} for x in records
+    ]})
 
 
 @auth_bp.post("/access-requests/<int:request_id>/approve")

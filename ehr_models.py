@@ -123,3 +123,97 @@ class PatientAccessGrant(db.Model):
     expires_at = db.Column(db.DateTime, nullable=False)
     revoked_at = db.Column(db.DateTime, nullable=True)
 
+
+class MedicalEncounter(db.Model):
+    __tablename__ = "medical_encounters"
+    id = db.Column(db.Integer, primary_key=True)
+    patient_id = db.Column(db.Integer, db.ForeignKey("patient_profiles.id"), nullable=False, index=True)
+    doctor_id = db.Column(db.Integer, db.ForeignKey("doctor_profiles.id"), nullable=False)
+    hospital_id = db.Column(db.Integer, db.ForeignKey("hospitals.id"), nullable=False)
+    encounter_type = db.Column(db.String(30), nullable=False)
+    encounter_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False, index=True)
+    department = db.Column(db.String(150))
+    chief_complaint = db.Column(db.Text)
+    reason_for_visit = db.Column(db.Text)
+    status = db.Column(db.String(20), nullable=False, default="draft")
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+
+class EncounterSymptom(db.Model):
+    __tablename__ = "encounter_symptoms"
+    id = db.Column(db.Integer, primary_key=True)
+    encounter_id = db.Column(db.Integer, db.ForeignKey("medical_encounters.id"), nullable=False)
+    name = db.Column(db.String(200), nullable=False)
+    duration = db.Column(db.String(100))
+    severity = db.Column(db.String(30))
+    onset_date = db.Column(db.Date)
+    notes = db.Column(db.Text)
+
+
+class VitalSign(db.Model):
+    __tablename__ = "vital_signs"
+    id = db.Column(db.Integer, primary_key=True)
+    encounter_id = db.Column(db.Integer, db.ForeignKey("medical_encounters.id"), nullable=False)
+    temperature_c = db.Column(db.Numeric(5, 2))
+    systolic_bp = db.Column(db.Integer)
+    diastolic_bp = db.Column(db.Integer)
+    heart_rate = db.Column(db.Integer)
+    respiratory_rate = db.Column(db.Integer)
+    oxygen_saturation = db.Column(db.Numeric(5, 2))
+    weight_kg = db.Column(db.Numeric(6, 2))
+    height_cm = db.Column(db.Numeric(6, 2))
+    blood_glucose = db.Column(db.Numeric(8, 2))
+    measured_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+
+class MedicalExamination(db.Model):
+    __tablename__ = "medical_examinations"
+    id = db.Column(db.Integer, primary_key=True)
+    encounter_id = db.Column(db.Integer, db.ForeignKey("medical_encounters.id"), nullable=False)
+    general_examination = db.Column(db.Text)
+    physical_findings = db.Column(db.Text)
+    clinical_observations = db.Column(db.Text)
+    allergies = db.Column(db.Text)
+    existing_conditions = db.Column(db.Text)
+
+
+class Diagnosis(db.Model):
+    __tablename__ = "diagnoses"
+    id = db.Column(db.Integer, primary_key=True)
+    encounter_id = db.Column(db.Integer, db.ForeignKey("medical_encounters.id"), nullable=False)
+    condition_name = db.Column(db.String(255), nullable=False)
+    diagnosis_type = db.Column(db.String(20), nullable=False, default="provisional")
+    icd10_code = db.Column(db.String(20))
+    severity = db.Column(db.String(30))
+    notes = db.Column(db.Text)
+
+
+class TreatmentRecord(db.Model):
+    __tablename__ = "treatment_records"
+    id = db.Column(db.Integer, primary_key=True)
+    encounter_id = db.Column(db.Integer, db.ForeignKey("medical_encounters.id"), nullable=False)
+    treatment_plan = db.Column(db.Text, nullable=False)
+    procedures = db.Column(db.Text)
+    instructions = db.Column(db.Text)
+    start_date = db.Column(db.Date)
+    end_date = db.Column(db.Date)
+
+
+class PatientAllergy(db.Model):
+    __tablename__ = "patient_allergies"
+    id = db.Column(db.Integer, primary_key=True)
+    patient_id = db.Column(db.Integer, db.ForeignKey("patient_profiles.id"), nullable=False, index=True)
+    allergen = db.Column(db.String(255), nullable=False)
+    allergy_type = db.Column(db.String(30), nullable=False)
+    severity = db.Column(db.String(30))
+    reaction = db.Column(db.Text)
+
+
+class ChronicCondition(db.Model):
+    __tablename__ = "chronic_conditions"
+    id = db.Column(db.Integer, primary_key=True)
+    patient_id = db.Column(db.Integer, db.ForeignKey("patient_profiles.id"), nullable=False, index=True)
+    condition_name = db.Column(db.String(255), nullable=False)
+    diagnosed_date = db.Column(db.Date)
+    notes = db.Column(db.Text)
+

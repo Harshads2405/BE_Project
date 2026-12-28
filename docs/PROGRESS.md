@@ -32,3 +32,5 @@ Phase 3 is not started.
 - Added hospital verification, grant listing, access revocation, and server-side active-grant checks.
 
 Clinical encounters and medical-record endpoints have not started.
+
+Clinical encounter foundation is now in progress: encounters, symptoms, vitals, examinations, diagnoses, treatments, allergies, chronic conditions, authorized encounter creation, and patient history retrieval were added.
