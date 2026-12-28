@@ -9,7 +9,7 @@ from flask_migrate import Migrate
 import numpy as np
 import pandas as pd
 import pickle
-from auth_routes import auth_bp, limiter
+from auth_routes import auth_bp, limiter, _active_grant
 from ehr_models import db, User, PatientProfile, AIAssessment
 
 
@@ -240,8 +240,33 @@ def list_ai_assessments():
         return jsonify({'error': 'Clinical access required'}), 403
     return jsonify({'assessments': [{'id': x.id, 'symptoms': x.symptoms,
                                      'possible_conditions': x.possible_conditions,
-                                     'model_version': x.model_version,
+                                     'model_version': x.model_version, 'review_status': x.review_status,
                                      'created_at': x.created_at.isoformat()} for x in items]})
+
+
+@app.post('/api/ai/assessments/<int:assessment_id>/review')
+@login_required
+def review_ai_assessment(assessment_id):
+    if current_user.role != 'doctor':
+        return jsonify({'error': 'Doctor access required'}), 403
+    assessment = db.session.get(AIAssessment, assessment_id)
+    if not assessment:
+        return jsonify({'error': 'Assessment not found'}), 404
+    data = request.get_json(silent=True) or {}
+    decision = data.get('decision')
+    if decision not in {'accepted_as_consideration', 'rejected'}:
+        return jsonify({'error': 'decision must be accepted_as_consideration or rejected'}), 400
+    if assessment.patient_id:
+        patient = db.session.get(PatientProfile, assessment.patient_id)
+        _, grant = _active_grant(patient.patient_id, current_user.doctor_profile.id) if current_user.doctor_profile else (None, None)
+        if not grant:
+            return jsonify({'error': 'Active patient consent is required'}), 403
+    assessment.review_status = decision
+    assessment.reviewed_by_user_id = current_user.id
+    assessment.reviewed_at = datetime.utcnow()
+    db.session.commit()
+    return jsonify({'assessment_id': assessment.id, 'review_status': assessment.review_status,
+                    'note': 'This review does not create or modify a clinical diagnosis.'})
 
 
 @app.route('/dashboard/doctor')

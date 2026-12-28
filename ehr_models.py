@@ -325,5 +325,8 @@ class AIAssessment(db.Model):
     possible_conditions = db.Column(db.JSON, nullable=False)
     model_version = db.Column(db.String(100), nullable=False)
     urgent_guidance = db.Column(db.Text)
+    review_status = db.Column(db.String(20), nullable=False, default="unreviewed")
+    reviewed_by_user_id = db.Column(db.Integer, db.ForeignKey("users.id"))
+    reviewed_at = db.Column(db.DateTime)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
 

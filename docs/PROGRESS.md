@@ -60,3 +60,5 @@ Added patient history timeline UI with expandable encounters, visit-type/date fi
 ## Phase 8 — In progress
 
 Integrated the existing model through authenticated AI-assessment endpoints. Assessments are stored separately from clinical diagnoses with model version, timestamp, possible conditions, and urgent guidance. AI cannot create diagnoses, treatments, or prescriptions.
+
+Added explicit doctor review states for AI assessments. Reviews are audited on the assessment and cannot create or modify a clinical diagnosis.
