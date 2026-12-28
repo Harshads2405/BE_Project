@@ -6,11 +6,13 @@ os.environ["SECRET_KEY"] = "test-secret"
 import pytest
 
 from main import app, db
+from auth_routes import limiter
 
 
 @pytest.fixture()
 def client():
     app.config.update(TESTING=True, WTF_CSRF_ENABLED=False, RATELIMIT_ENABLED=False)
+    limiter.enabled = False
     with app.app_context():
         db.drop_all()
         db.create_all()
