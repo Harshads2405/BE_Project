@@ -10,7 +10,9 @@ from flask_limiter.util import get_remote_address
 from flask import session
 import hmac
 
-from ehr_models import db, DoctorProfile, PatientProfile, PasswordResetToken, User
+from ehr_models import (db, DoctorProfile, PatientProfile, PasswordResetToken, User,
+                        Hospital, DoctorHospitalAffiliation, PatientAccessRequest,
+                        PatientAccessGrant)
 
 auth_bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 limiter = Limiter(key_func=get_remote_address, storage_uri="memory://")
@@ -190,4 +192,119 @@ def admin_dashboard():
         "doctors": User.query.filter_by(role="doctor").count(),
         "verified_doctors": DoctorProfile.query.filter_by(verification_status="verified").count(),
         "pending_doctors": DoctorProfile.query.filter_by(verification_status="pending").count(),
+        "hospitals": Hospital.query.count(),
+        "pending_hospitals": Hospital.query.filter_by(verification_status="pending").count(),
     })
+
+
+@auth_bp.post("/admin/hospitals")
+@login_required
+def create_hospital():
+    if current_user.role != "admin":
+        return _json_error("Administrator access required", 403)
+    csrf_error = _require_csrf()
+    if csrf_error:
+        return csrf_error
+    data = request.get_json(silent=True) or request.form
+    name = (data.get("name") or "").strip()
+    registration = (data.get("registration_number") or "").strip()
+    if not name or not registration:
+        return _json_error("Hospital name and registration_number are required")
+    if Hospital.query.filter_by(registration_number=registration).first():
+        return _json_error("Hospital registration number already exists", 409)
+    hospital = Hospital(hospital_id=f"HOS-{secrets.token_urlsafe(5).upper()[:6]}",
+                        name=name, registration_number=registration,
+                        address=data.get("address"), city=data.get("city"), state=data.get("state"))
+    db.session.add(hospital)
+    db.session.commit()
+    return jsonify({"hospital_id": hospital.hospital_id, "verification_status": hospital.verification_status}), 201
+
+
+@auth_bp.post("/doctor/hospitals/<hospital_id>")
+@login_required
+def affiliate_doctor(hospital_id):
+    if current_user.role != "doctor" or not current_user.doctor_profile:
+        return _json_error("Doctor access required", 403)
+    csrf_error = _require_csrf()
+    if csrf_error:
+        return csrf_error
+    hospital = Hospital.query.filter_by(hospital_id=hospital_id, active=True).first_or_404()
+    if hospital.verification_status != "verified":
+        return _json_error("Hospital is not verified", 403)
+    existing = DoctorHospitalAffiliation.query.filter_by(doctor_id=current_user.doctor_profile.id,
+                                                         hospital_id=hospital.id).first()
+    if existing:
+        return _json_error("Affiliation already exists", 409)
+    affiliation = DoctorHospitalAffiliation(doctor_id=current_user.doctor_profile.id, hospital_id=hospital.id,
+                                           department=(request.get_json(silent=True) or {}).get("department"))
+    db.session.add(affiliation)
+    db.session.commit()
+    return jsonify({"message": "Hospital affiliation created"}), 201
+
+
+@auth_bp.post("/access-requests")
+@login_required
+def request_patient_access():
+    if current_user.role != "doctor" or not current_user.doctor_profile:
+        return _json_error("Doctor access required", 403)
+    csrf_error = _require_csrf()
+    if csrf_error:
+        return csrf_error
+    data = request.get_json(silent=True) or request.form
+    patient = PatientProfile.query.filter_by(patient_id=(data.get("patient_id") or "").upper()).first()
+    hospital = Hospital.query.filter_by(hospital_id=data.get("hospital_id"), active=True).first()
+    affiliation = hospital and DoctorHospitalAffiliation.query.filter_by(
+        doctor_id=current_user.doctor_profile.id, hospital_id=hospital.id, active=True).first()
+    if not patient or not hospital or not affiliation:
+        return _json_error("Patient, active hospital, or doctor affiliation not found", 404)
+    item = PatientAccessRequest(patient_id=patient.id, doctor_id=current_user.doctor_profile.id,
+                                hospital_id=hospital.id, purpose=(data.get("purpose") or "Consultation"))
+    db.session.add(item)
+    db.session.commit()
+    return jsonify({"request_id": item.id, "status": item.status}), 201
+
+
+@auth_bp.get("/access-requests")
+@login_required
+def list_access_requests():
+    if current_user.role != "patient" or not current_user.patient_profile:
+        return _json_error("Patient access required", 403)
+    requests = PatientAccessRequest.query.filter_by(patient_id=current_user.patient_profile.id,
+                                                     status="pending").all()
+    return jsonify({"requests": [{"id": x.id, "purpose": x.purpose, "created_at": x.created_at.isoformat()}
+                                  for x in requests]})
+
+
+@auth_bp.post("/access-requests/<int:request_id>/approve")
+@login_required
+def approve_access(request_id):
+    if current_user.role != "patient" or not current_user.patient_profile:
+        return _json_error("Patient access required", 403)
+    csrf_error = _require_csrf()
+    if csrf_error:
+        return csrf_error
+    item = PatientAccessRequest.query.filter_by(id=request_id, patient_id=current_user.patient_profile.id,
+                                                status="pending").first_or_404()
+    data = request.get_json(silent=True) or {}
+    days = min(max(int(data.get("days", 7)), 1), 30)
+    item.status = "approved"
+    grant = PatientAccessGrant(request_id=item.id, patient_id=item.patient_id, doctor_id=item.doctor_id,
+                               hospital_id=item.hospital_id, expires_at=datetime.utcnow() + timedelta(days=days))
+    db.session.add(grant)
+    db.session.commit()
+    return jsonify({"grant_id": grant.id, "expires_at": grant.expires_at.isoformat()})
+
+
+@auth_bp.post("/access-requests/<int:request_id>/reject")
+@login_required
+def reject_access(request_id):
+    if current_user.role != "patient" or not current_user.patient_profile:
+        return _json_error("Patient access required", 403)
+    csrf_error = _require_csrf()
+    if csrf_error:
+        return csrf_error
+    item = PatientAccessRequest.query.filter_by(id=request_id, patient_id=current_user.patient_profile.id,
+                                                status="pending").first_or_404()
+    item.status = "rejected"
+    db.session.commit()
+    return jsonify({"status": "rejected"})

@@ -21,3 +21,13 @@
 Remaining Phase 2 work: CSRF protection for browser forms, broader validation, and a full automated test suite. Password-reset token handling, admin dashboard counts, rate limits, and migrations are implemented. Reset-token delivery remains intentionally development-only until an approved mail relay is configured.
 
 Phase 3 is not started.
+
+## Phase 3 — In progress
+
+- Added hospital entities and migration.
+- Added doctor-hospital affiliation model and endpoint.
+- Added patient access request, approval, rejection, expiration, and grant models.
+- Added server-side checks requiring an active doctor affiliation before an access request.
+- Added CSRF-protected patient consent endpoints.
+
+Clinical encounters and medical-record endpoints have not started.

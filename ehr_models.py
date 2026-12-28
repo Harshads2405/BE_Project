@@ -76,3 +76,50 @@ class DoctorProfile(db.Model):
     verification_status = db.Column(db.String(20), nullable=False, default="pending")
     user = db.relationship("User", back_populates="doctor_profile")
 
+
+class Hospital(db.Model):
+    __tablename__ = "hospitals"
+    id = db.Column(db.Integer, primary_key=True)
+    hospital_id = db.Column(db.String(24), unique=True, nullable=False, index=True)
+    name = db.Column(db.String(255), nullable=False)
+    registration_number = db.Column(db.String(100), unique=True, nullable=False)
+    address = db.Column(db.Text)
+    city = db.Column(db.String(100))
+    state = db.Column(db.String(100))
+    contact_number = db.Column(db.String(30))
+    verification_status = db.Column(db.String(20), nullable=False, default="pending")
+    active = db.Column(db.Boolean, nullable=False, default=True)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+
+class DoctorHospitalAffiliation(db.Model):
+    __tablename__ = "doctor_hospital_affiliations"
+    id = db.Column(db.Integer, primary_key=True)
+    doctor_id = db.Column(db.Integer, db.ForeignKey("doctor_profiles.id"), nullable=False)
+    hospital_id = db.Column(db.Integer, db.ForeignKey("hospitals.id"), nullable=False)
+    department = db.Column(db.String(150))
+    active = db.Column(db.Boolean, nullable=False, default=True)
+    __table_args__ = (db.UniqueConstraint("doctor_id", "hospital_id"),)
+
+
+class PatientAccessRequest(db.Model):
+    __tablename__ = "patient_access_requests"
+    id = db.Column(db.Integer, primary_key=True)
+    patient_id = db.Column(db.Integer, db.ForeignKey("patient_profiles.id"), nullable=False, index=True)
+    doctor_id = db.Column(db.Integer, db.ForeignKey("doctor_profiles.id"), nullable=False, index=True)
+    hospital_id = db.Column(db.Integer, db.ForeignKey("hospitals.id"), nullable=False)
+    purpose = db.Column(db.String(255), nullable=False)
+    status = db.Column(db.String(20), nullable=False, default="pending")
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+
+class PatientAccessGrant(db.Model):
+    __tablename__ = "patient_access_grants"
+    id = db.Column(db.Integer, primary_key=True)
+    request_id = db.Column(db.Integer, db.ForeignKey("patient_access_requests.id"), nullable=False, unique=True)
+    patient_id = db.Column(db.Integer, db.ForeignKey("patient_profiles.id"), nullable=False, index=True)
+    doctor_id = db.Column(db.Integer, db.ForeignKey("doctor_profiles.id"), nullable=False, index=True)
+    hospital_id = db.Column(db.Integer, db.ForeignKey("hospitals.id"), nullable=False)
+    expires_at = db.Column(db.DateTime, nullable=False)
+    revoked_at = db.Column(db.DateTime, nullable=True)
+
