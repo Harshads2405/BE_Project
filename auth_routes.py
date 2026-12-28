@@ -14,7 +14,8 @@ from ehr_models import (db, DoctorProfile, PatientProfile, PasswordResetToken, U
                         Hospital, DoctorHospitalAffiliation, PatientAccessRequest,
                         PatientAccessGrant, MedicalEncounter, EncounterSymptom,
                         VitalSign, MedicalExamination, Diagnosis, TreatmentRecord,
-                        PatientAllergy, ChronicCondition, RecordRevision)
+                        PatientAllergy, ChronicCondition, RecordRevision,
+                        Prescription, PrescriptionItem)
 
 auth_bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 limiter = Limiter(key_func=get_remote_address, storage_uri="memory://")
@@ -480,6 +481,74 @@ def amend_encounter(encounter_id):
     db.session.add(revision)
     db.session.commit()
     return jsonify({"revision_id": revision.id, "encounter_id": encounter.id}), 201
+
+
+@auth_bp.post("/encounters/<int:encounter_id>/prescriptions")
+@login_required
+def create_prescription(encounter_id):
+    if current_user.role != "doctor" or not current_user.doctor_profile:
+        return _json_error("Doctor access required", 403)
+    csrf_error = _require_csrf()
+    if csrf_error:
+        return csrf_error
+    encounter = MedicalEncounter.query.filter_by(id=encounter_id, doctor_id=current_user.doctor_profile.id).first_or_404()
+    patient = PatientProfile.query.get(encounter.patient_id)
+    grant = PatientAccessGrant.query.filter_by(patient_id=patient.id, doctor_id=current_user.doctor_profile.id,
+                                               revoked_at=None).filter(PatientAccessGrant.expires_at > datetime.utcnow()).first()
+    if not grant:
+        return _json_error("Active patient consent is required", 403)
+    item_data = (request.get_json(silent=True) or {}).get("items", [])
+    if not item_data:
+        return _json_error("At least one medication item is required")
+    prescription = Prescription(prescription_id=f"RX-{datetime.utcnow().year}-{secrets.token_urlsafe(5).upper()[:6]}",
+                               encounter_id=encounter.id, patient_id=patient.id,
+                               doctor_id=current_user.doctor_profile.id)
+    db.session.add(prescription)
+    db.session.flush()
+    for item in item_data:
+        if not item.get("medicine_name"):
+            return _json_error("Every medication requires medicine_name")
+        db.session.add(PrescriptionItem(prescription_id=prescription.id, **{k: item.get(k) for k in (
+            "medicine_name", "generic_name", "medicine_type", "strength", "dosage", "dosage_unit",
+            "route", "frequency", "duration", "instructions")}))
+    db.session.commit()
+    return jsonify({"prescription_id": prescription.prescription_id, "status": prescription.status}), 201
+
+
+@auth_bp.post("/prescriptions/<prescription_id>/finalize")
+@login_required
+def finalize_prescription(prescription_id):
+    if current_user.role != "doctor" or not current_user.doctor_profile:
+        return _json_error("Doctor access required", 403)
+    csrf_error = _require_csrf()
+    if csrf_error:
+        return csrf_error
+    prescription = Prescription.query.filter_by(prescription_id=prescription_id,
+                                                 doctor_id=current_user.doctor_profile.id).first_or_404()
+    if prescription.status != "draft":
+        return _json_error("Prescription is already finalized or not editable", 409)
+    prescription.status = "finalized"
+    prescription.finalized_at = datetime.utcnow()
+    db.session.commit()
+    return jsonify({"prescription_id": prescription.prescription_id, "status": prescription.status})
+
+
+@auth_bp.get("/patients/<patient_id>/allergies")
+@login_required
+def patient_allergies(patient_id):
+    if current_user.role == "patient":
+        if not current_user.patient_profile or current_user.patient_profile.patient_id != patient_id.upper():
+            return _json_error("Access denied", 403)
+    elif current_user.role == "doctor":
+        patient, grant = _active_grant(patient_id, current_user.doctor_profile.id)
+        if not patient or not grant:
+            return _json_error("Active patient consent is required", 403)
+    else:
+        return _json_error("Clinical access required", 403)
+    patient = PatientProfile.query.filter_by(patient_id=patient_id.upper()).first_or_404()
+    return jsonify({"allergies": [{"allergen": x.allergen, "type": x.allergy_type,
+                                   "severity": x.severity, "reaction": x.reaction}
+                                  for x in PatientAllergy.query.filter_by(patient_id=patient.id).all()]})
 
 
 @auth_bp.post("/access-requests/<int:request_id>/approve")

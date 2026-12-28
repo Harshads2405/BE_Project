@@ -36,3 +36,7 @@ Clinical encounters and medical-record endpoints have not started.
 Clinical encounter foundation is now in progress: encounters, symptoms, vitals, examinations, diagnoses, treatments, allergies, chronic conditions, authorized encounter creation, and patient history retrieval were added.
 
 Added draft/finalized encounter lifecycle, append-only amendment records, allergy and chronic-condition endpoints, and migration support for record revisions.
+
+## Phase 5 — In progress
+
+Added prescription drafts, multiple medication items, finalized prescription status, doctor-only finalization, and allergy visibility before prescribing. PDF generation and prescription download remain pending.

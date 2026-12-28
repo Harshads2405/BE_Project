@@ -228,3 +228,32 @@ class RecordRevision(db.Model):
     changes = db.Column(db.JSON, nullable=False)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
 
+
+class Prescription(db.Model):
+    __tablename__ = "prescriptions"
+    id = db.Column(db.Integer, primary_key=True)
+    prescription_id = db.Column(db.String(30), unique=True, nullable=False, index=True)
+    encounter_id = db.Column(db.Integer, db.ForeignKey("medical_encounters.id"), nullable=False)
+    patient_id = db.Column(db.Integer, db.ForeignKey("patient_profiles.id"), nullable=False, index=True)
+    doctor_id = db.Column(db.Integer, db.ForeignKey("doctor_profiles.id"), nullable=False)
+    status = db.Column(db.String(20), nullable=False, default="draft")
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    finalized_at = db.Column(db.DateTime)
+
+
+class PrescriptionItem(db.Model):
+    __tablename__ = "prescription_items"
+    id = db.Column(db.Integer, primary_key=True)
+    prescription_id = db.Column(db.Integer, db.ForeignKey("prescriptions.id"), nullable=False)
+    medicine_name = db.Column(db.String(255), nullable=False)
+    generic_name = db.Column(db.String(255))
+    medicine_type = db.Column(db.String(50))
+    strength = db.Column(db.String(100))
+    dosage = db.Column(db.String(100))
+    dosage_unit = db.Column(db.String(50))
+    route = db.Column(db.String(50))
+    frequency = db.Column(db.String(100))
+    duration = db.Column(db.String(100))
+    instructions = db.Column(db.Text)
+    status = db.Column(db.String(20), nullable=False, default="prescribed")
+
