@@ -702,6 +702,14 @@ def upload_medical_document(encounter_id):
     raw = upload.read(max_size + 1)
     if len(raw) > max_size:
         return _json_error("File exceeds the 10 MB limit")
+    signatures = {
+        "pdf": raw.startswith(b"%PDF-"),
+        "jpg": raw.startswith(b"\xff\xd8\xff"),
+        "jpeg": raw.startswith(b"\xff\xd8\xff"),
+        "png": raw.startswith(b"\x89PNG\r\n\x1a\n"),
+    }
+    if not signatures[suffix]:
+        return _json_error("File content does not match its declared type")
     stored = f"{secrets.token_hex(24)}.{suffix}"
     folder = Path(os.environ.get("PRIVATE_UPLOAD_DIR", "private_uploads"))
     folder.mkdir(parents=True, exist_ok=True)

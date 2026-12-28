@@ -4,4 +4,4 @@ The current prototype has no authentication or authorization and must not be use
 
 Development and testing must use synthetic data. DPDP Act and ABDM applicability require qualified legal and security review; this project will not claim compliance by implementation alone.
 
-Current safeguards include password hashing, session cookies, role checks, object-level patient ownership, consent grants, CSRF headers for authenticated mutations, rate limits, private randomized upload names, MIME/size validation, and audit-friendly timestamps. A production review is still required for encryption at rest, key management, mail delivery, malware scanning, backups, monitoring, and legal compliance.
+Current safeguards include password hashing, session cookies, role checks, object-level patient ownership, consent grants, CSRF headers for authenticated mutations, rate limits, private randomized upload names, MIME/size/signature validation, and audit-friendly timestamps. A production review is still required for encryption at rest, key management, mail delivery, malware scanning, backups, monitoring, and legal compliance.
