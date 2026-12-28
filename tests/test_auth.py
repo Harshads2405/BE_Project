@@ -1,0 +1,58 @@
+import os
+
+os.environ["DATABASE_URL"] = "sqlite://"
+os.environ["SECRET_KEY"] = "test-secret"
+
+import pytest
+
+from main import app, db
+
+
+@pytest.fixture()
+def client():
+    app.config.update(TESTING=True, WTF_CSRF_ENABLED=False)
+    with app.app_context():
+        db.drop_all()
+        db.create_all()
+    with app.test_client() as test_client:
+        yield test_client
+    with app.app_context():
+        db.drop_all()
+
+
+def test_patient_registration_and_patient_id_login(client):
+    response = client.post("/api/auth/register/patient", json={
+        "full_name": "Synthetic Patient",
+        "email": "patient@example.test",
+        "password": "long-test-password",
+    })
+    assert response.status_code == 201
+    patient_id = response.json["patient_id"]
+    response = client.post("/api/auth/login", json={
+        "identifier": patient_id,
+        "password": "long-test-password",
+    })
+    assert response.status_code == 200
+    assert response.json["role"] == "patient"
+
+
+def test_invalid_login_is_rejected(client):
+    response = client.post("/api/auth/login", json={
+        "identifier": "missing@example.test",
+        "password": "wrong-password",
+    })
+    assert response.status_code == 401
+
+
+def test_logout_requires_csrf(client):
+    client.post("/api/auth/register/patient", json={
+        "full_name": "Synthetic Patient",
+        "email": "logout@example.test",
+        "password": "long-test-password",
+    })
+    client.post("/api/auth/login", json={
+        "identifier": "logout@example.test",
+        "password": "long-test-password",
+    })
+    response = client.post("/api/auth/logout")
+    assert response.status_code == 403

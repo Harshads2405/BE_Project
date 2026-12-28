@@ -7,6 +7,8 @@ from flask import Blueprint, jsonify, request, session
 from flask_login import current_user, login_required, login_user, logout_user
 from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
+from flask import session
+import hmac
 
 from ehr_models import db, DoctorProfile, PatientProfile, PasswordResetToken, User
 
@@ -17,6 +19,24 @@ EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 def _json_error(message, status=400):
     return jsonify({"error": message}), status
+
+
+def _csrf_valid():
+    expected = session.get("csrf_token")
+    supplied = request.headers.get("X-CSRF-Token", "")
+    return bool(expected and supplied and hmac.compare_digest(expected, supplied))
+
+
+def _require_csrf():
+    if not _csrf_valid():
+        return _json_error("Missing or invalid CSRF token", 403)
+    return None
+
+
+@auth_bp.get("/csrf")
+def csrf_token():
+    token = session.setdefault("csrf_token", secrets.token_urlsafe(32))
+    return jsonify({"csrf_token": token})
 
 
 @auth_bp.post("/register/patient")
@@ -85,6 +105,9 @@ def login():
 @auth_bp.post("/logout")
 @login_required
 def logout():
+    csrf_error = _require_csrf()
+    if csrf_error:
+        return csrf_error
     logout_user()
     return jsonify({"message": "Logged out"})
 
@@ -113,6 +136,9 @@ def forgot_password():
 @auth_bp.post("/reset-password")
 @limiter.limit("5 per hour")
 def reset_password():
+    csrf_error = _require_csrf()
+    if csrf_error:
+        return csrf_error
     data = request.get_json(silent=True) or request.form
     token = data.get("token") or ""
     password = data.get("password") or ""
@@ -143,6 +169,9 @@ def me():
 @auth_bp.post("/admin/doctors/<int:doctor_id>/verify")
 @login_required
 def verify_doctor(doctor_id):
+    csrf_error = _require_csrf()
+    if csrf_error:
+        return csrf_error
     if current_user.role != "admin":
         return _json_error("Administrator access required", 403)
     doctor = DoctorProfile.query.get_or_404(doctor_id)
