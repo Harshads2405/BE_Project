@@ -42,3 +42,7 @@ Added draft/finalized encounter lifecycle, append-only amendment records, allerg
 Added prescription drafts, multiple medication items, finalized prescription status, doctor-only finalization, and allergy visibility before prescribing. PDF generation and prescription download remain pending.
 
 Added prescription history, post-finalization medication status updates, and access-controlled printable prescription PDFs.
+
+## Phase 6 — In progress
+
+Added laboratory-test records, private randomized document uploads with MIME/size checks, inpatient admission records, and discharge summaries. Secure document download and discharge PDF generation remain pending.

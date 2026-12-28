@@ -257,3 +257,61 @@ class PrescriptionItem(db.Model):
     instructions = db.Column(db.Text)
     status = db.Column(db.String(20), nullable=False, default="prescribed")
 
+
+class LaboratoryTest(db.Model):
+    __tablename__ = "laboratory_tests"
+    id = db.Column(db.Integer, primary_key=True)
+    encounter_id = db.Column(db.Integer, db.ForeignKey("medical_encounters.id"), nullable=False)
+    test_name = db.Column(db.String(255), nullable=False)
+    category = db.Column(db.String(100))
+    ordered_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    performed_at = db.Column(db.DateTime)
+    result = db.Column(db.Text)
+    unit = db.Column(db.String(50))
+    reference_range = db.Column(db.String(100))
+    result_status = db.Column(db.String(30))
+    laboratory_name = db.Column(db.String(255))
+    interpretation = db.Column(db.Text)
+
+
+class MedicalDocument(db.Model):
+    __tablename__ = "medical_documents"
+    id = db.Column(db.Integer, primary_key=True)
+    encounter_id = db.Column(db.Integer, db.ForeignKey("medical_encounters.id"), nullable=False)
+    patient_id = db.Column(db.Integer, db.ForeignKey("patient_profiles.id"), nullable=False, index=True)
+    original_name = db.Column(db.String(255), nullable=False)
+    stored_name = db.Column(db.String(255), unique=True, nullable=False)
+    mime_type = db.Column(db.String(100), nullable=False)
+    size_bytes = db.Column(db.Integer, nullable=False)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+
+
+class HospitalAdmission(db.Model):
+    __tablename__ = "hospital_admissions"
+    id = db.Column(db.Integer, primary_key=True)
+    encounter_id = db.Column(db.Integer, db.ForeignKey("medical_encounters.id"), nullable=False, unique=True)
+    patient_id = db.Column(db.Integer, db.ForeignKey("patient_profiles.id"), nullable=False, index=True)
+    hospital_id = db.Column(db.Integer, db.ForeignKey("hospitals.id"), nullable=False)
+    admitted_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    reason = db.Column(db.Text)
+    ward = db.Column(db.String(100))
+    room_number = db.Column(db.String(50))
+    bed_number = db.Column(db.String(50))
+    admission_diagnosis = db.Column(db.Text)
+    condition_at_admission = db.Column(db.Text)
+
+
+class DischargeSummary(db.Model):
+    __tablename__ = "discharge_summaries"
+    id = db.Column(db.Integer, primary_key=True)
+    admission_id = db.Column(db.Integer, db.ForeignKey("hospital_admissions.id"), nullable=False, unique=True)
+    discharged_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    final_diagnosis = db.Column(db.Text)
+    summary = db.Column(db.Text, nullable=False)
+    treatment_provided = db.Column(db.Text)
+    condition_at_discharge = db.Column(db.Text)
+    discharge_medications = db.Column(db.Text)
+    dietary_instructions = db.Column(db.Text)
+    activity_restrictions = db.Column(db.Text)
+    follow_up_instructions = db.Column(db.Text)
+

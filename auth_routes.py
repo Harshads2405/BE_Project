@@ -10,6 +10,8 @@ from flask_limiter import Limiter
 from flask_limiter.util import get_remote_address
 from flask import session
 import hmac
+from pathlib import Path
+from werkzeug.utils import secure_filename
 from flask import send_file
 from reportlab.lib.pagesizes import letter
 from reportlab.pdfgen import canvas
@@ -19,7 +21,8 @@ from ehr_models import (db, DoctorProfile, PatientProfile, PasswordResetToken, U
                         PatientAccessGrant, MedicalEncounter, EncounterSymptom,
                         VitalSign, MedicalExamination, Diagnosis, TreatmentRecord,
                         PatientAllergy, ChronicCondition, RecordRevision,
-                        Prescription, PrescriptionItem)
+                        Prescription, PrescriptionItem, LaboratoryTest,
+                        MedicalDocument, HospitalAdmission, DischargeSummary)
 
 auth_bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 limiter = Limiter(key_func=get_remote_address, storage_uri="memory://")
@@ -610,6 +613,105 @@ def prescription_pdf(prescription_id):
     buffer.seek(0)
     return send_file(buffer, mimetype="application/pdf", as_attachment=True,
                      download_name=f"{prescription.prescription_id}.pdf")
+
+
+@auth_bp.post("/encounters/<int:encounter_id>/laboratory-tests")
+@login_required
+def add_laboratory_test(encounter_id):
+    if current_user.role != "doctor" or not current_user.doctor_profile:
+        return _json_error("Doctor access required", 403)
+    csrf_error = _require_csrf()
+    if csrf_error:
+        return csrf_error
+    encounter = MedicalEncounter.query.filter_by(id=encounter_id, doctor_id=current_user.doctor_profile.id).first_or_404()
+    data = request.get_json(silent=True) or {}
+    if not data.get("test_name"):
+        return _json_error("test_name is required")
+    item = LaboratoryTest(encounter_id=encounter.id, test_name=data["test_name"], category=data.get("category"),
+                          result=data.get("result"), unit=data.get("unit"), reference_range=data.get("reference_range"),
+                          result_status=data.get("result_status"), laboratory_name=data.get("laboratory_name"),
+                          interpretation=data.get("interpretation"))
+    db.session.add(item)
+    db.session.commit()
+    return jsonify({"laboratory_test_id": item.id}), 201
+
+
+@auth_bp.post("/encounters/<int:encounter_id>/documents")
+@login_required
+def upload_medical_document(encounter_id):
+    if current_user.role != "doctor" or not current_user.doctor_profile:
+        return _json_error("Doctor access required", 403)
+    csrf_error = _require_csrf()
+    if csrf_error:
+        return csrf_error
+    encounter = MedicalEncounter.query.filter_by(id=encounter_id, doctor_id=current_user.doctor_profile.id).first_or_404()
+    upload = request.files.get("document")
+    if not upload or not upload.filename:
+        return _json_error("document file is required")
+    allowed = {"pdf": "application/pdf", "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png"}
+    suffix = Path(upload.filename).suffix.lower().lstrip(".")
+    if suffix not in allowed or upload.mimetype != allowed[suffix]:
+        return _json_error("Only PDF, JPG, JPEG, and PNG files are allowed")
+    max_size = 10 * 1024 * 1024
+    raw = upload.read(max_size + 1)
+    if len(raw) > max_size:
+        return _json_error("File exceeds the 10 MB limit")
+    stored = f"{secrets.token_hex(24)}.{suffix}"
+    folder = Path(os.environ.get("PRIVATE_UPLOAD_DIR", "private_uploads"))
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / stored).write_bytes(raw)
+    item = MedicalDocument(encounter_id=encounter.id, patient_id=encounter.patient_id,
+                           original_name=secure_filename(upload.filename), stored_name=stored,
+                           mime_type=allowed[suffix], size_bytes=len(raw))
+    db.session.add(item)
+    db.session.commit()
+    return jsonify({"document_id": item.id}), 201
+
+
+@auth_bp.post("/encounters/<int:encounter_id>/admissions")
+@login_required
+def create_admission(encounter_id):
+    if current_user.role != "doctor" or not current_user.doctor_profile:
+        return _json_error("Doctor access required", 403)
+    csrf_error = _require_csrf()
+    if csrf_error:
+        return csrf_error
+    encounter = MedicalEncounter.query.filter_by(id=encounter_id, doctor_id=current_user.doctor_profile.id).first_or_404()
+    if encounter.encounter_type != "IPD":
+        return _json_error("Admissions require an IPD encounter")
+    data = request.get_json(silent=True) or {}
+    item = HospitalAdmission(encounter_id=encounter.id, patient_id=encounter.patient_id,
+                             hospital_id=encounter.hospital_id, reason=data.get("reason"), ward=data.get("ward"),
+                             room_number=data.get("room_number"), bed_number=data.get("bed_number"),
+                             admission_diagnosis=data.get("admission_diagnosis"),
+                             condition_at_admission=data.get("condition_at_admission"))
+    db.session.add(item)
+    db.session.commit()
+    return jsonify({"admission_id": item.id}), 201
+
+
+@auth_bp.post("/admissions/<int:admission_id>/discharge")
+@login_required
+def discharge_admission(admission_id):
+    if current_user.role != "doctor" or not current_user.doctor_profile:
+        return _json_error("Doctor access required", 403)
+    csrf_error = _require_csrf()
+    if csrf_error:
+        return csrf_error
+    admission = HospitalAdmission.query.get_or_404(admission_id)
+    encounter = MedicalEncounter.query.get(admission.encounter_id)
+    if encounter.doctor_id != current_user.doctor_profile.id:
+        return _json_error("Access denied", 403)
+    data = request.get_json(silent=True) or {}
+    if not data.get("summary"):
+        return _json_error("summary is required")
+    item = DischargeSummary(admission_id=admission.id, summary=data["summary"], final_diagnosis=data.get("final_diagnosis"),
+                            treatment_provided=data.get("treatment_provided"), condition_at_discharge=data.get("condition_at_discharge"),
+                            discharge_medications=data.get("discharge_medications"), dietary_instructions=data.get("dietary_instructions"),
+                            activity_restrictions=data.get("activity_restrictions"), follow_up_instructions=data.get("follow_up_instructions"))
+    db.session.add(item)
+    db.session.commit()
+    return jsonify({"discharge_summary_id": item.id}), 201
 
 
 @auth_bp.get("/patients/<patient_id>/allergies")
