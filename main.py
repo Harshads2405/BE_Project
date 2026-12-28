@@ -10,7 +10,7 @@ import numpy as np
 import pandas as pd
 import pickle
 from auth_routes import auth_bp, limiter
-from ehr_models import db, User
+from ehr_models import db, User, PatientProfile, AIAssessment
 
 
 # Initializing the Flask Application
@@ -196,6 +196,52 @@ def patient_history_page():
     if current_user.role != 'patient':
         return render_template('index.html', message='Patient access required')
     return render_template('patient_history.html')
+
+
+@app.post('/api/ai/assessments')
+@login_required
+def create_ai_assessment():
+    data = request.get_json(silent=True) or {}
+    symptoms = [str(x).strip().lower() for x in data.get('symptoms', []) if str(x).strip()]
+    if not symptoms:
+        return jsonify({'error': 'At least one symptom is required'}), 400
+    unknown = [x for x in symptoms if x not in symptoms_dict]
+    if unknown:
+        return jsonify({'error': 'Unknown symptom(s)', 'unknown': unknown}), 400
+    patient = current_user.patient_profile if current_user.role == 'patient' else None
+    if current_user.role == 'doctor':
+        patient_id = str(data.get('patient_id', '')).upper()
+        patient = PatientProfile.query.filter_by(patient_id=patient_id).first()
+        if not patient:
+            return jsonify({'error': 'Patient not found'}), 404
+    if current_user.role not in {'patient', 'doctor'}:
+        return jsonify({'error': 'Clinical access required'}), 403
+    possible = get_possible_diseases(symptoms)
+    urgent = sorted(set(symptoms) & EMERGENCY_SYMPTOMS)
+    assessment = AIAssessment(patient_id=patient.id if patient else None,
+                              requested_by_user_id=current_user.id, symptoms=symptoms,
+                              possible_conditions=possible, model_version='svc-linear-v1',
+                              urgent_guidance=('Seek urgent medical care now.' if urgent else None))
+    db.session.add(assessment)
+    db.session.commit()
+    return jsonify({'assessment_id': assessment.id, 'model_version': assessment.model_version,
+                    'possible_conditions': possible, 'urgent_guidance': assessment.urgent_guidance,
+                    'disclaimer': 'AI-generated decision support, not a confirmed diagnosis.'}), 201
+
+
+@app.get('/api/ai/assessments')
+@login_required
+def list_ai_assessments():
+    if current_user.role == 'patient' and current_user.patient_profile:
+        items = AIAssessment.query.filter_by(patient_id=current_user.patient_profile.id).order_by(AIAssessment.created_at.desc()).all()
+    elif current_user.role == 'doctor':
+        items = AIAssessment.query.filter_by(requested_by_user_id=current_user.id).order_by(AIAssessment.created_at.desc()).all()
+    else:
+        return jsonify({'error': 'Clinical access required'}), 403
+    return jsonify({'assessments': [{'id': x.id, 'symptoms': x.symptoms,
+                                     'possible_conditions': x.possible_conditions,
+                                     'model_version': x.model_version,
+                                     'created_at': x.created_at.isoformat()} for x in items]})
 
 
 @app.route('/dashboard/doctor')

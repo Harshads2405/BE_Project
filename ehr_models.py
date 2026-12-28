@@ -315,3 +315,15 @@ class DischargeSummary(db.Model):
     activity_restrictions = db.Column(db.Text)
     follow_up_instructions = db.Column(db.Text)
 
+
+class AIAssessment(db.Model):
+    __tablename__ = "ai_assessments"
+    id = db.Column(db.Integer, primary_key=True)
+    patient_id = db.Column(db.Integer, db.ForeignKey("patient_profiles.id"), nullable=True, index=True)
+    requested_by_user_id = db.Column(db.Integer, db.ForeignKey("users.id"), nullable=False)
+    symptoms = db.Column(db.JSON, nullable=False)
+    possible_conditions = db.Column(db.JSON, nullable=False)
+    model_version = db.Column(db.String(100), nullable=False)
+    urgent_guidance = db.Column(db.Text)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+

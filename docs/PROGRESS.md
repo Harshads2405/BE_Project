@@ -56,3 +56,7 @@ Added database-backed patient and doctor dashboard APIs, plus paginated medical-
 Added responsive patient, doctor, and administrator dashboard pages with API-backed loading, empty states, and error states.
 
 Added patient history timeline UI with expandable encounters, visit-type/date filters, pagination, and dashboard navigation.
+
+## Phase 8 — In progress
+
+Integrated the existing model through authenticated AI-assessment endpoints. Assessments are stored separately from clinical diagnoses with model version, timestamp, possible conditions, and urgent guidance. AI cannot create diagnoses, treatments, or prescriptions.
