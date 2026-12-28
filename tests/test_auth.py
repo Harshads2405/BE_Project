@@ -56,3 +56,17 @@ def test_logout_requires_csrf(client):
     })
     response = client.post("/api/auth/logout")
     assert response.status_code == 403
+
+
+def test_patient_cannot_open_admin_dashboard(client):
+    client.post("/api/auth/register/patient", json={"full_name": "Synthetic Patient", "email": "patient-admin-test@example.test", "password": "long-test-password"})
+    client.post("/api/auth/login", json={"identifier": "patient-admin-test@example.test", "password": "long-test-password"})
+    assert client.get("/api/auth/admin/dashboard").status_code == 403
+
+
+def test_patient_cannot_read_another_patient_history(client):
+    first = client.post("/api/auth/register/patient", json={"full_name": "First", "email": "first@example.test", "password": "long-test-password"}).json["patient_id"]
+    client.post("/api/auth/logout")
+    second = client.post("/api/auth/register/patient", json={"full_name": "Second", "email": "second@example.test", "password": "long-test-password"}).json["patient_id"]
+    client.post("/api/auth/login", json={"identifier": second, "password": "long-test-password"})
+    assert client.get(f"/api/auth/patients/{first}/history").status_code == 403

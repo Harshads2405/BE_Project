@@ -1,3 +1,11 @@
 # Testing Strategy
 
-The current repository contains no automated test suite. Phase 2 will establish pytest fixtures with synthetic users, hospitals, doctors, patients, and records, followed by authorization, transaction, upload, AI, and end-to-end coverage described in the implementation plan.
+The repository uses pytest with an isolated SQLite fixture and synthetic users. Current tests cover patient registration, patient-ID login, invalid credentials, CSRF logout protection, patient/admin authorization, and cross-patient history isolation.
+
+Run tests in PowerShell:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q
+```
+
+Remaining coverage should expand to consent approval/revocation, encounters, uploads, prescriptions, PDFs, AI review, and rollback behavior.
