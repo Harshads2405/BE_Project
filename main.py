@@ -8,7 +8,7 @@ from flask_migrate import Migrate
 import numpy as np
 import pandas as pd
 import pickle
-from auth_routes import auth_bp
+from auth_routes import auth_bp, limiter
 from ehr_models import db, User
 
 
@@ -25,6 +25,7 @@ app.config.update(
 )
 db.init_app(app)
 migrate = Migrate(app, db)
+limiter.init_app(app)
 login_manager = LoginManager(app)
 
 
@@ -34,11 +35,6 @@ def load_user(user_id):
 
 
 app.register_blueprint(auth_bp)
-
-
-with app.app_context():
-    db.create_all()
-
 
 
 # Loading Datasets

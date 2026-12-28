@@ -3,10 +3,13 @@ import re
 
 from flask import Blueprint, jsonify, request, session
 from flask_login import current_user, login_required, login_user, logout_user
+from flask_limiter import Limiter
+from flask_limiter.util import get_remote_address
 
 from ehr_models import db, DoctorProfile, PatientProfile, User
 
 auth_bp = Blueprint("auth", __name__, url_prefix="/api/auth")
+limiter = Limiter(key_func=get_remote_address, storage_uri="memory://")
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
@@ -15,6 +18,7 @@ def _json_error(message, status=400):
 
 
 @auth_bp.post("/register/patient")
+@limiter.limit("5 per hour")
 def register_patient():
     data = request.get_json(silent=True) or request.form
     email = (data.get("email") or "").strip().lower()
@@ -36,6 +40,7 @@ def register_patient():
 
 
 @auth_bp.post("/register/doctor")
+@limiter.limit("5 per hour")
 def register_doctor():
     data = request.get_json(silent=True) or request.form
     email = (data.get("email") or "").strip().lower()
@@ -57,6 +62,7 @@ def register_doctor():
 
 
 @auth_bp.post("/login")
+@limiter.limit("10 per minute")
 def login():
     data = request.get_json(silent=True) or request.form
     identifier = (data.get("identifier") or data.get("email") or "").strip().lower()
