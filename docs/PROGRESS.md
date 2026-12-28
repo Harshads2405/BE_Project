@@ -48,3 +48,7 @@ Added prescription history, post-finalization medication status updates, and acc
 Added laboratory-test records, private randomized document uploads with MIME/size checks, inpatient admission records, and discharge summaries. Secure document download and discharge PDF generation remain pending.
 
 Added access-controlled medical-document downloads, path-bound private storage checks, and discharge-summary PDF generation. Phase 6 is complete at the current API foundation level.
+
+## Phase 7 — In progress
+
+Added database-backed patient and doctor dashboard APIs, plus paginated medical-history timeline retrieval with visit-type and date filters.

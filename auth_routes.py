@@ -405,11 +405,57 @@ def patient_history(patient_id):
     else:
         return _json_error("Clinical access required", 403)
     patient = PatientProfile.query.filter_by(patient_id=patient_id.upper()).first_or_404()
-    records = MedicalEncounter.query.filter_by(patient_id=patient.id).order_by(MedicalEncounter.encounter_at.desc()).all()
+    query = MedicalEncounter.query.filter_by(patient_id=patient.id)
+    if request.args.get("visit_type"):
+        query = query.filter_by(encounter_type=request.args["visit_type"])
+    if request.args.get("from"):
+        query = query.filter(MedicalEncounter.encounter_at >= request.args["from"])
+    if request.args.get("to"):
+        query = query.filter(MedicalEncounter.encounter_at <= request.args["to"])
+    page = max(request.args.get("page", 1, type=int), 1)
+    per_page = min(max(request.args.get("per_page", 20, type=int), 1), 100)
+    pagination = query.order_by(MedicalEncounter.encounter_at.desc()).paginate(page=page, per_page=per_page, error_out=False)
+    records = pagination.items
     return jsonify({"patient_id": patient.patient_id, "encounters": [
         {"id": x.id, "encounter_type": x.encounter_type, "encounter_at": x.encounter_at.isoformat(),
          "chief_complaint": x.chief_complaint, "status": x.status} for x in records
-    ]})
+    ], "pagination": {"page": pagination.page, "per_page": pagination.per_page,
+                       "total": pagination.total, "pages": pagination.pages}})
+
+
+@auth_bp.get("/patient/dashboard")
+@login_required
+def patient_dashboard():
+    if current_user.role != "patient" or not current_user.patient_profile:
+        return _json_error("Patient access required", 403)
+    patient = current_user.patient_profile
+    encounters = MedicalEncounter.query.filter_by(patient_id=patient.id).order_by(MedicalEncounter.encounter_at.desc()).all()
+    return jsonify({"patient_id": patient.patient_id, "full_name": patient.full_name,
+                    "total_visits": len(encounters),
+                    "recent_consultations": [{"id": x.id, "type": x.encounter_type,
+                                               "date": x.encounter_at.isoformat(), "status": x.status}
+                                              for x in encounters[:5]],
+                    "active_prescriptions": Prescription.query.filter_by(patient_id=patient.id, status="finalized").count(),
+                    "known_allergies": PatientAllergy.query.filter_by(patient_id=patient.id).count(),
+                    "chronic_conditions": ChronicCondition.query.filter_by(patient_id=patient.id).count(),
+                    "reports": MedicalDocument.query.filter_by(patient_id=patient.id).count()})
+
+
+@auth_bp.get("/doctor/dashboard")
+@login_required
+def doctor_dashboard():
+    if current_user.role != "doctor" or not current_user.doctor_profile:
+        return _json_error("Doctor access required", 403)
+    doctor_id = current_user.doctor_profile.id
+    encounters = MedicalEncounter.query.filter_by(doctor_id=doctor_id).order_by(MedicalEncounter.encounter_at.desc()).all()
+    return jsonify({"doctor_id": current_user.doctor_profile.doctor_id,
+                    "verification_status": current_user.doctor_profile.verification_status,
+                    "recent_consultations": [{"id": x.id, "patient_id": PatientProfile.query.get(x.patient_id).patient_id,
+                                               "date": x.encounter_at.isoformat(), "status": x.status}
+                                              for x in encounters[:10]],
+                    "total_consultations": len(encounters),
+                    "draft_encounters": sum(x.status == "draft" for x in encounters),
+                    "finalized_encounters": sum(x.status == "finalized" for x in encounters)})
 
 
 @auth_bp.post("/patients/<patient_id>/allergies")
