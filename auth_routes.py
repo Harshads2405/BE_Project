@@ -220,6 +220,20 @@ def create_hospital():
     return jsonify({"hospital_id": hospital.hospital_id, "verification_status": hospital.verification_status}), 201
 
 
+@auth_bp.post("/admin/hospitals/<hospital_id>/verify")
+@login_required
+def verify_hospital(hospital_id):
+    if current_user.role != "admin":
+        return _json_error("Administrator access required", 403)
+    csrf_error = _require_csrf()
+    if csrf_error:
+        return csrf_error
+    hospital = Hospital.query.filter_by(hospital_id=hospital_id).first_or_404()
+    hospital.verification_status = "verified"
+    db.session.commit()
+    return jsonify({"hospital_id": hospital.hospital_id, "verification_status": "verified"})
+
+
 @auth_bp.post("/doctor/hospitals/<hospital_id>")
 @login_required
 def affiliate_doctor(hospital_id):
@@ -273,6 +287,47 @@ def list_access_requests():
                                                      status="pending").all()
     return jsonify({"requests": [{"id": x.id, "purpose": x.purpose, "created_at": x.created_at.isoformat()}
                                   for x in requests]})
+
+
+@auth_bp.get("/access-grants")
+@login_required
+def list_access_grants():
+    if current_user.role != "patient" or not current_user.patient_profile:
+        return _json_error("Patient access required", 403)
+    grants = PatientAccessGrant.query.filter_by(patient_id=current_user.patient_profile.id,
+                                                revoked_at=None).all()
+    return jsonify({"grants": [{"id": x.id, "doctor_id": x.doctor_id,
+                                "hospital_id": x.hospital_id, "expires_at": x.expires_at.isoformat(),
+                                "active": x.expires_at > datetime.utcnow()} for x in grants]})
+
+
+@auth_bp.post("/access-grants/<int:grant_id>/revoke")
+@login_required
+def revoke_access(grant_id):
+    if current_user.role != "patient" or not current_user.patient_profile:
+        return _json_error("Patient access required", 403)
+    csrf_error = _require_csrf()
+    if csrf_error:
+        return csrf_error
+    grant = PatientAccessGrant.query.filter_by(id=grant_id, patient_id=current_user.patient_profile.id,
+                                               revoked_at=None).first_or_404()
+    grant.revoked_at = datetime.utcnow()
+    db.session.commit()
+    return jsonify({"grant_id": grant.id, "revoked": True})
+
+
+@auth_bp.post("/doctor/patients/<patient_id>/access-check")
+@login_required
+def check_patient_access(patient_id):
+    if current_user.role != "doctor" or not current_user.doctor_profile:
+        return _json_error("Doctor access required", 403)
+    patient = PatientProfile.query.filter_by(patient_id=patient_id.upper()).first()
+    grant = patient and PatientAccessGrant.query.filter_by(
+        patient_id=patient.id, doctor_id=current_user.doctor_profile.id, revoked_at=None
+    ).filter(PatientAccessGrant.expires_at > datetime.utcnow()).first()
+    if not grant:
+        return _json_error("Patient consent is required or has expired", 403)
+    return jsonify({"authorized": True, "grant_id": grant.id, "expires_at": grant.expires_at.isoformat()})
 
 
 @auth_bp.post("/access-requests/<int:request_id>/approve")

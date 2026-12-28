@@ -29,5 +29,6 @@ Phase 3 is not started.
 - Added patient access request, approval, rejection, expiration, and grant models.
 - Added server-side checks requiring an active doctor affiliation before an access request.
 - Added CSRF-protected patient consent endpoints.
+- Added hospital verification, grant listing, access revocation, and server-side active-grant checks.
 
 Clinical encounters and medical-record endpoints have not started.
