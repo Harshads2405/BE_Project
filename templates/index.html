@@ -77,7 +77,14 @@
     <form action="/predict" method="post">
         <div class="form-group">
             <label for="symptoms">Select Symptoms:</label>
-            <input type="text" class="form-control", id="symptoms" name="symptoms" placeholder="type systems such as itching, sleeping, aching etc">
+            <input type="text" class="form-control" id="symptoms" name="symptoms"
+                   list="symptom-options" placeholder="Choose symptoms separated by commas">
+            <datalist id="symptom-options">
+                {% for symptom in symptom_options %}
+                <option value="{{ symptom }}">
+                {% endfor %}
+            </datalist>
+            <small>Select at least two symptoms. Use the exact suggestions shown.</small>
 
         </div>
         <br>
@@ -90,7 +97,10 @@
         <div name="mysysms" id="transcription"></div>
 
         {% if message %}
-        <p>{{ message }}</p>
+        <p class="alert alert-warning">{{ message }}</p>
+        {% endif %}
+        {% if emergency_message %}
+        <p class="alert alert-danger"><strong>{{ emergency_message }}</strong></p>
         {% endif %}
         <br>
 
@@ -113,7 +123,7 @@
 
     <div class="result-container">
         <!-- Buttons to toggle display -->
-        <button class="toggle-button" data-bs-toggle="modal" data-bs-target="#diseaseModal" style="padding:4px;  margin: 5px 40px 5px 0; font-size:20px;font-weight:bold; width:140px; border-radius:5px; background:#F39334;color:black;">Disease</button>
+        <button class="toggle-button" data-bs-toggle="modal" data-bs-target="#diseaseModal" style="padding:4px;  margin: 5px 40px 5px 0; font-size:20px;font-weight:bold; width:140px; border-radius:5px; background:#F39334;color:black;">Possible matches</button>
         <button class="toggle-button" data-bs-toggle="modal" data-bs-target="#descriptionModal" style="padding:4px; margin: 5px 40px 5px 0; font-size:20px;font-weight:bold; width:140px; border-radius:5px; background:#268AF3 ;color:black;">Description</button>
         <button class="toggle-button" data-bs-toggle="modal" data-bs-target="#precautionModal" style="padding:4px; margin: 5px 40px 5px 0; font-size:20px;font-weight:bold; width:140px; border-radius:5px; background:#F371F9 ;color:black;">Precaution</button>
         <button class="toggle-button" data-bs-toggle="modal" data-bs-target="#medicationsModal" style="padding:4px; margin: 5px 40px 5px 0; font-size:20px;font-weight:bold; width:140px;border-radius:5px; background:#F8576F ;color:black;">Medications</button>
@@ -133,7 +143,13 @@
                     <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body" style="background-color: #modal-body-color;"> <!-- Set modal body background color inline -->
-                    <p>{{ predicted_disease }}</p>
+                    <p><strong>These are model-generated possibilities, not a diagnosis.</strong></p>
+                    <ol>
+                    {% for item in possible_diseases %}
+                        <li>{{ item.disease }} <small>(model score: {{ item.score }})</small></li>
+                    {% endfor %}
+                    </ol>
+                    <p>Consult a qualified healthcare professional for medical advice.</p>
                 </div>
             </div>
         </div>

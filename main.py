@@ -25,6 +25,13 @@ diets = pd.read_csv("datasets/diets.csv")
 
 svc = pickle.load(open('models/svc.pkl','rb'))
 
+MIN_SYMPTOMS = 2
+EMERGENCY_SYMPTOMS = {
+    'weakness_of_one_body_side', 'slurred_speech', 'coma', 'chest_pain',
+    'breathlessness', 'stomach_bleeding', 'blood_in_sputum',
+    'acute_liver_failure'
+}
+
 
 #==============Helper Function – Retrieving Disease Information # Helper Function – Retrieving Disease Information
 #==========================helper funtions================
@@ -56,8 +63,26 @@ diseases_list = {15: 'Fungal infection', 4: 'Allergy', 16: 'GERD', 9: 'Chronic c
 def get_predicted_value(patient_symptoms):
     input_vector = np.zeros(len(symptoms_dict))
     for item in patient_symptoms:
+        if item not in symptoms_dict:
+            raise ValueError(f"Unknown symptom: {item}")
         input_vector[symptoms_dict[item]] = 1
-    return diseases_list[svc.predict([input_vector])[0]]
+    # Preserve the feature names used when the SVC was trained.
+    input_frame = pd.DataFrame([input_vector], columns=list(symptoms_dict.keys()))
+    return diseases_list[svc.predict(input_frame)[0]]
+
+
+def get_possible_diseases(patient_symptoms, limit=3):
+    """Return ranked model candidates; these are possibilities, not diagnoses."""
+    input_vector = np.zeros(len(symptoms_dict))
+    for symptom in patient_symptoms:
+        input_vector[symptoms_dict[symptom]] = 1
+    input_frame = pd.DataFrame([input_vector], columns=list(symptoms_dict.keys()))
+    scores = svc.decision_function(input_frame)[0]
+    ranked = np.argsort(scores)[::-1][:limit]
+    return [
+        {'disease': diseases_list[int(index)], 'score': round(float(scores[index]), 2)}
+        for index in ranked
+    ]
 
 
 
@@ -67,7 +92,7 @@ def get_predicted_value(patient_symptoms):
 
 @app.route("/")
 def index():
-    return render_template("index.html")
+    return render_template("index.html", symptom_options=sorted(symptoms_dict))
 
 # Define a route for the home page
 @app.route('/predict', methods=['GET', 'POST'])
@@ -77,27 +102,57 @@ def home():
         # mysysms = request.form.get('mysysms')
         # print(mysysms)
         print(symptoms)
-        if symptoms =="Symptoms":
+        if not symptoms or symptoms.strip().lower() == "symptoms":
             message = "Please either write symptoms or you have written misspelled symptoms"
-            return render_template('index.html', message=message)
+            return render_template('index.html', message=message,
+                                   symptom_options=sorted(symptoms_dict))
         else:
 
             # Split the user's input into a list of symptoms (assuming they are comma-separated)
-            user_symptoms = [s.strip() for s in symptoms.split(',')]
+            user_symptoms = [s.strip().lower() for s in symptoms.split(',')]
             # Remove any extra characters, if any
-            user_symptoms = [symptom.strip("[]' ") for symptom in user_symptoms]
-            predicted_disease = get_predicted_value(user_symptoms)
+            user_symptoms = [symptom.strip("[]' \"") for symptom in user_symptoms]
+            # Ignore blank entries, such as the trailing comma in "headache,".
+            user_symptoms = [symptom for symptom in user_symptoms if symptom]
+
+            unknown_symptoms = [symptom for symptom in user_symptoms
+                                if symptom not in symptoms_dict]
+            if not user_symptoms:
+                message = "Please enter at least one symptom."
+                return render_template('index.html', message=message,
+                                       symptom_options=sorted(symptoms_dict))
+            if unknown_symptoms:
+                message = "Unknown symptom(s): " + ", ".join(unknown_symptoms)
+                return render_template('index.html', message=message,
+                                       symptom_options=sorted(symptoms_dict))
+
+            emergency = sorted(set(user_symptoms) & EMERGENCY_SYMPTOMS)
+            if emergency:
+                message = ("Emergency warning: symptoms such as " +
+                           ", ".join(emergency) +
+                           " can require urgent medical attention. Call local emergency services or seek urgent care now.")
+                return render_template('index.html', emergency_message=message,
+                                       symptom_options=sorted(symptoms_dict))
+            if len(set(user_symptoms)) < MIN_SYMPTOMS:
+                message = ("More information is needed. Please select at least "
+                           f"{MIN_SYMPTOMS} symptoms; one symptom is not enough for a reliable result.")
+                return render_template('index.html', message=message,
+                                       symptom_options=sorted(symptoms_dict))
+
+            possible_diseases = get_possible_diseases(user_symptoms)
+            predicted_disease = possible_diseases[0]['disease']
             dis_des, precautions, medications, rec_diet, workout = helper(predicted_disease)
 
             my_precautions = []
             for i in precautions[0]:
                 my_precautions.append(i)
 
-            return render_template('index.html', predicted_disease=predicted_disease, dis_des=dis_des,
+            return render_template('index.html', predicted_disease=predicted_disease,
+                                   possible_diseases=possible_diseases, dis_des=dis_des,
                                    my_precautions=my_precautions, medications=medications, my_diet=rec_diet,
                                    workout=workout)
     
-    return render_template('index.html')
+    return render_template('index.html', symptom_options=sorted(symptoms_dict))
 
 #Flask Routes (Web Pages)
 
