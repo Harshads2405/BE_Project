@@ -66,3 +66,5 @@ Added explicit doctor review states for AI assessments. Reviews are audited on t
 ## Phase 9 — In progress
 
 Expanded authorization tests and updated testing/deployment documentation with migration and local-run instructions.
+
+Added `.env.example`, current API documentation, local setup instructions, and a security handoff summary.
