@@ -73,4 +73,4 @@ Added the audit-log model and reusable audit-event helper; event wiring and audi
 
 Added global authenticated API-mutation audit capture, admin audit-log pagination, and baseline security headers. Final technical verification completed with the existing automated suite.
 
-Added production deployment artifacts: Gunicorn WSGI entrypoint, Docker image, MySQL Docker Compose stack, health endpoint, production secret enforcement, and deployment instructions.
+Added Vercel deployment artifacts: Python serverless entrypoint, Vercel routing, health endpoint, production secret enforcement, and Vercel deployment instructions. Docker deployment files were removed because Vercel is the target platform.

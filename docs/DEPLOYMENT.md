@@ -14,20 +14,34 @@ For production, set `DATABASE_URL`, `SECRET_KEY`, `COOKIE_SECURE=1`, and `PRIVAT
 
 `FLASK_DEBUG` defaults to `0` and must remain disabled in production.
 
-## Docker deployment
+## Vercel deployment
 
-Copy `.env.example` to `.env`, replace every placeholder, then run:
+This project deploys as a Vercel Python serverless function through `api/index.py` and `vercel.json`.
 
-```powershell
-docker compose build
-docker compose up -d db
-docker compose run --rm app flask --app main db upgrade
-docker compose up -d app
-Invoke-WebRequest http://localhost:8000/healthz
+1. Import the GitHub repository into Vercel.
+2. Keep the project root as the Vercel root directory.
+3. Configure these Vercel environment variables for Production and Preview:
+
+```text
+APP_ENV=production
+SECRET_KEY=<long-random-secret>
+DATABASE_URL=mysql+pymysql://<user>:<password>@<host>:3306/<database>
+COOKIE_SECURE=1
+PRIVATE_UPLOAD_DIR=/tmp/private_uploads
 ```
 
-The application is served by Gunicorn on port 8000. Put a TLS reverse proxy in front of it before exposing it publicly. Configure encrypted backups for both named volumes and test restoration before accepting real data.
+4. Deploy. Vercel automatically installs `requirements.txt` and uses `api/index.py`.
+5. Run database migrations from a trusted local environment pointing at the production database:
+
+```powershell
+$env:DATABASE_URL="mysql+pymysql://..."
+.\.venv\Scripts\flask.exe --app main db upgrade
+```
+
+6. Check `/healthz` after deployment.
+
+Vercel serverless filesystems are ephemeral. Do not use local files for permanent medical documents. Replace the current private upload implementation with an external encrypted object store before accepting real reports. The database must also be an external MySQL service; SQLite is only for local development.
 
 ## Production gates
 
-Deployment artifacts are included, but production launch still requires secret management, TLS, backup/restore verification, malware scanning, penetration testing, clinical content review, model validation, and DPDP/ABDM/legal review.
+Deployment artifacts are included, but production launch still requires secret management, backup/restore verification, malware scanning, penetration testing, clinical content review, model validation, and DPDP/ABDM/legal review.
