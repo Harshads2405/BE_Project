@@ -76,3 +76,5 @@ Added global authenticated API-mutation audit capture, admin audit-log paginatio
 Added Vercel deployment artifacts: Python serverless entrypoint, Vercel routing, health endpoint, production secret enforcement, and Vercel deployment instructions. Docker deployment files were removed because Vercel is the target platform.
 
 Switched the production database target from MySQL to PostgreSQL using the `psycopg` SQLAlchemy driver.
+
+Aligned the deployed scikit-learn requirement to 1.9.1 and retrained `models/svc.pkl` under that version; holdout accuracy was 1.0 on the existing dataset and the pickle version warning is removed.

@@ -28,6 +28,7 @@ SECRET_KEY=<long-random-secret>
 DATABASE_URL=postgresql+psycopg://<user>:<password>@<host>:5432/<database>
 COOKIE_SECURE=1
 PRIVATE_UPLOAD_DIR=/tmp/private_uploads
+STORAGE_MODE=external
 ```
 
 4. Deploy. Vercel automatically installs `requirements.txt` and uses `api/index.py`.
@@ -40,7 +41,7 @@ $env:DATABASE_URL="postgresql+psycopg://..."
 
 6. Check `/healthz` after deployment.
 
-Vercel serverless filesystems are ephemeral. Do not use local files for permanent medical documents. Replace the current private upload implementation with an external encrypted object store before accepting real reports. The database must be an external PostgreSQL service; SQLite is only for local development.
+Vercel serverless filesystems are ephemeral. `STORAGE_MODE=local-development` is suitable only for local testing. Before accepting real reports, implement/configure an external encrypted object store and set `STORAGE_MODE=external`; the current local upload path must not be treated as durable storage. The database must be an external PostgreSQL service; SQLite is only for local development.
 
 ## Production gates
 
