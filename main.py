@@ -6,6 +6,7 @@ from flask import Flask, request, render_template, jsonify, g
 from flask_login import LoginManager
 from flask_login import current_user, login_required
 from flask_migrate import Migrate
+from sqlalchemy import text
 import numpy as np
 import pandas as pd
 import pickle
@@ -15,8 +16,12 @@ from ehr_models import db, User, PatientProfile, AIAssessment, AuditLog
 
 # Initializing the Flask Application
 app = Flask(__name__)
+app_env = os.environ.get("APP_ENV", "development")
+secret_key = os.environ.get("SECRET_KEY")
+if app_env == "production" and not secret_key:
+    raise RuntimeError("SECRET_KEY must be set when APP_ENV=production")
 app.config.update(
-    SECRET_KEY=os.environ.get("SECRET_KEY", "dev-only-change-this-secret"),
+    SECRET_KEY=secret_key or "dev-only-change-this-secret",
     SQLALCHEMY_DATABASE_URI=os.environ.get("DATABASE_URL", "sqlite:///healthcare.db"),
     SQLALCHEMY_TRACK_MODIFICATIONS=False,
     PERMANENT_SESSION_LIFETIME=timedelta(minutes=30),
@@ -141,6 +146,16 @@ def get_possible_diseases(patient_symptoms, limit=3):
 @app.route("/")
 def index():
     return render_template("index.html", symptom_options=sorted(symptoms_dict))
+
+
+@app.get('/healthz')
+def healthz():
+    try:
+        db.session.execute(text("SELECT 1"))
+        return jsonify({"status": "ok", "database": "ok"})
+    except Exception:
+        db.session.rollback()
+        return jsonify({"status": "degraded", "database": "unavailable"}), 503
 
 # Define a route for the home page
 @app.route('/predict', methods=['GET', 'POST'])

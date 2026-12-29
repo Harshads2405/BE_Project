@@ -72,3 +72,5 @@ Added `.env.example`, current API documentation, local setup instructions, and a
 Added the audit-log model and reusable audit-event helper; event wiring and audit-monitoring UI remain follow-up work.
 
 Added global authenticated API-mutation audit capture, admin audit-log pagination, and baseline security headers. Final technical verification completed with the existing automated suite.
+
+Added production deployment artifacts: Gunicorn WSGI entrypoint, Docker image, MySQL Docker Compose stack, health endpoint, production secret enforcement, and deployment instructions.
