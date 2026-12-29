@@ -7,7 +7,7 @@ Browser
   -> Flask routes / REST API
   -> authentication + RBAC + consent authorization
   -> domain services + transaction boundary
-  -> SQLAlchemy models -> MySQL
+  -> SQLAlchemy models -> PostgreSQL
   -> private document storage
   -> AI assessment module (never a clinical finalizer)
 ```

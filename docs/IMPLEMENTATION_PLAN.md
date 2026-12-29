@@ -90,7 +90,7 @@ Every clinical record will reference the patient, encounter, authoring doctor, a
 
 1. Add application factory, configuration, extensions, and SQLAlchemy models without removing the current routes.
 2. Add Alembic/Flask-Migrate and create an initial schema migration.
-3. Use environment-configured MySQL in production and a local SQLite database only for development if explicitly supported.
+3. Use environment-configured PostgreSQL in production and a local SQLite database only for development if explicitly supported.
 4. Apply additive migrations only; never reset or drop a live clinical database.
 5. Seed only roles and synthetic development data.
 6. Add constraints, indexes, audit events, and transaction tests before clinical workflows.
@@ -137,7 +137,7 @@ Add unit, integration, security, upload, authorization, rollback, and end-to-end
 
 - This is a prototype dataset, not a clinical knowledge base.
 - DPDP Act, ABDM, medical-device, and hospital compliance claims require qualified legal/security review.
-- MySQL credentials and deployment topology are not currently available.
+- PostgreSQL credentials and deployment topology are not currently available.
 - A clinician must review medication, diet, emergency, and disease content.
 - Existing model accuracy cannot be assumed from the notebook alone; independent validation is required.
 
