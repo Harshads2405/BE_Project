@@ -16,6 +16,9 @@ from ehr_models import db, User, PatientProfile, AIAssessment, AuditLog
 
 # Initializing the Flask Application
 app = Flask(__name__)
+if os.environ.get("VERCEL"):
+    # Vercel's deployment filesystem is read-only; only /tmp is writable.
+    app.instance_path = "/tmp/instance"
 app_env = os.environ.get("APP_ENV", "development")
 secret_key = os.environ.get("SECRET_KEY")
 if app_env == "production" and not secret_key:
