@@ -1,6 +1,8 @@
 from datetime import date, datetime, timedelta
 import os
 import secrets
+import smtplib
+from email.message import EmailMessage
 from io import BytesIO
 import re
 
@@ -50,6 +52,80 @@ def _parse_datetime(value, field):
         return datetime.fromisoformat(str(value).replace("Z", "+00:00")).replace(tzinfo=None), None
     except ValueError:
         return None, f"{field} must use ISO-8601 format"
+
+
+def _send_password_reset_email(recipient, raw_token):
+    host = os.environ.get("SMTP_HOST")
+    sender = os.environ.get("SMTP_FROM") or os.environ.get("SMTP_USERNAME")
+    if not host or not sender:
+        return False
+    base_url = os.environ.get("PUBLIC_BASE_URL", "").rstrip("/")
+    reset_url = f"{base_url}/reset-password?token={raw_token}" if base_url else raw_token
+    message = EmailMessage()
+    message["Subject"] = "Healthcare account password reset"
+    message["From"] = sender
+    message["To"] = recipient
+    message.set_content(
+        "A password reset was requested for your healthcare account.\n\n"
+        f"Use this one-time reset link within 30 minutes: {reset_url}\n\n"
+        "If you did not request this, ignore this message."
+    )
+    port = int(os.environ.get("SMTP_PORT", "587"))
+    use_tls = os.environ.get("SMTP_USE_TLS", "1") == "1"
+    with smtplib.SMTP(host, port, timeout=10) as smtp:
+        if use_tls:
+            smtp.starttls()
+        username = os.environ.get("SMTP_USERNAME")
+        password = os.environ.get("SMTP_PASSWORD")
+        if username and password:
+            smtp.login(username, password)
+        smtp.send_message(message)
+    return True
+
+
+def _s3_client():
+    try:
+        import boto3
+    except ImportError as exc:
+        raise RuntimeError("boto3 is required when STORAGE_MODE=external") from exc
+    bucket = os.environ.get("S3_BUCKET")
+    if not bucket:
+        raise RuntimeError("S3_BUCKET is required when STORAGE_MODE=external")
+    return boto3.client(
+        "s3",
+        region_name=os.environ.get("S3_REGION", "auto"),
+        endpoint_url=os.environ.get("S3_ENDPOINT_URL") or None,
+        aws_access_key_id=os.environ.get("AWS_ACCESS_KEY_ID"),
+        aws_secret_access_key=os.environ.get("AWS_SECRET_ACCESS_KEY"),
+    )
+
+
+def _store_private_document(stored_name, raw, mime_type):
+    if os.environ.get("STORAGE_MODE", "local-development") == "external":
+        client = _s3_client()
+        kwargs = {"Bucket": os.environ["S3_BUCKET"], "Key": stored_name,
+                  "Body": raw, "ContentType": mime_type}
+        encryption = os.environ.get("S3_SERVER_SIDE_ENCRYPTION", "AES256")
+        if encryption:
+            kwargs["ServerSideEncryption"] = encryption
+        client.put_object(**kwargs)
+        return
+    folder = Path(os.environ.get("PRIVATE_UPLOAD_DIR", "private_uploads"))
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / stored_name).write_bytes(raw)
+
+
+def _private_document_response(document):
+    if os.environ.get("STORAGE_MODE", "local-development") == "external":
+        response = _s3_client().get_object(Bucket=os.environ["S3_BUCKET"], Key=document.stored_name)
+        return send_file(BytesIO(response["Body"].read()), mimetype=document.mime_type,
+                         as_attachment=True, download_name=document.original_name)
+    folder = Path(os.environ.get("PRIVATE_UPLOAD_DIR", "private_uploads")).resolve()
+    target = (folder / document.stored_name).resolve()
+    if target.parent != folder or not target.is_file():
+        return None
+    return send_file(target, mimetype=document.mime_type, as_attachment=True,
+                     download_name=document.original_name)
 
 
 def _patient_json(profile):
@@ -197,6 +273,12 @@ def forgot_password():
             expires_at=datetime.utcnow() + timedelta(minutes=30),
         ))
         db.session.commit()
+        try:
+            _send_password_reset_email(email, raw_token)
+        except Exception:
+            # Keep the response generic and never log the reset token. Operators
+            # can diagnose mail delivery from the deployment's SMTP logs.
+            pass
         # Never expose reset tokens outside local development.
         if os.environ.get("APP_ENV") == "development":
             response["development_reset_token"] = raw_token
@@ -1079,9 +1161,10 @@ def upload_medical_document(encounter_id):
     if not signatures[suffix]:
         return _json_error("File content does not match its declared type")
     stored = f"{secrets.token_hex(24)}.{suffix}"
-    folder = Path(os.environ.get("PRIVATE_UPLOAD_DIR", "private_uploads"))
-    folder.mkdir(parents=True, exist_ok=True)
-    (folder / stored).write_bytes(raw)
+    try:
+        _store_private_document(stored, raw, allowed[suffix])
+    except Exception:
+        return _json_error("Private document storage is unavailable", 503)
     item = MedicalDocument(encounter_id=encounter.id, patient_id=encounter.patient_id,
                            original_name=secure_filename(upload.filename), stored_name=stored,
                            mime_type=allowed[suffix], size_bytes=len(raw))
@@ -1153,12 +1236,13 @@ def download_medical_document(document_id):
         allowed = bool(grant)
     if not allowed:
         return _json_error("Access denied", 403)
-    folder = Path(os.environ.get("PRIVATE_UPLOAD_DIR", "private_uploads")).resolve()
-    target = (folder / document.stored_name).resolve()
-    if target.parent != folder or not target.is_file():
+    try:
+        response = _private_document_response(document)
+    except Exception:
+        return _json_error("Private document storage is unavailable", 503)
+    if response is None:
         return _json_error("Document is unavailable", 404)
-    return send_file(target, mimetype=document.mime_type, as_attachment=True,
-                     download_name=document.original_name)
+    return response
 
 
 @auth_bp.get("/admissions/<int:admission_id>/discharge.pdf")
