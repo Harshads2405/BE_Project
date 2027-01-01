@@ -1,7 +1,7 @@
 #Importing Required Libraries
 
 import os
-from datetime import timedelta
+from datetime import datetime, timedelta
 from flask import Flask, request, render_template, jsonify, g
 from flask_login import LoginManager
 from flask_login import current_user, login_required
@@ -69,17 +69,19 @@ def capture_audit_actor():
 
 # Loading Datasets
 
-sym_des = pd.read_csv("datasets/symtoms_df.csv")
-precautions = pd.read_csv("datasets/precautions_df.csv")
-workout = pd.read_csv("datasets/workout_df.csv")
-description = pd.read_csv("datasets/description.csv")
-medications = pd.read_csv('datasets/medications.csv')
-diets = pd.read_csv("datasets/diets.csv")
+BASE_DIR = os.path.dirname(os.path.abspath(__file__))
+sym_des = pd.read_csv(os.path.join(BASE_DIR, "datasets", "symtoms_df.csv"))
+precautions = pd.read_csv(os.path.join(BASE_DIR, "datasets", "precautions_df.csv"))
+workout = pd.read_csv(os.path.join(BASE_DIR, "datasets", "workout_df.csv"))
+description = pd.read_csv(os.path.join(BASE_DIR, "datasets", "description.csv"))
+medications = pd.read_csv(os.path.join(BASE_DIR, "datasets", "medications.csv"))
+diets = pd.read_csv(os.path.join(BASE_DIR, "datasets", "diets.csv"))
 
 
 #Loading the Machine Learning Model
 
-svc = pickle.load(open('models/svc.pkl','rb'))
+with open(os.path.join(BASE_DIR, "models", "svc.pkl"), "rb") as model_file:
+    svc = pickle.load(model_file)
 
 MIN_SYMPTOMS = 2
 EMERGENCY_SYMPTOMS = {
@@ -128,15 +130,32 @@ def get_predicted_value(patient_symptoms):
 
 
 def get_possible_diseases(patient_symptoms, limit=3):
-    """Return ranked model candidates; these are possibilities, not diagnoses."""
+    """Return ranked candidates with a transparent uncertainty estimate.
+
+    The SVC was not trained with calibrated probabilities. The normalized
+    decision scores below are therefore a relative ranking signal only, never
+    a clinical probability or diagnosis.
+    """
     input_vector = np.zeros(len(symptoms_dict))
     for symptom in patient_symptoms:
         input_vector[symptoms_dict[symptom]] = 1
     input_frame = pd.DataFrame([input_vector], columns=list(symptoms_dict.keys()))
-    scores = svc.decision_function(input_frame)[0]
+    scores = np.asarray(svc.decision_function(input_frame)[0], dtype=float)
+    if scores.ndim == 0:
+        scores = np.array([float(scores)])
+    shifted = scores - np.max(scores)
+    weights = np.exp(np.clip(shifted, -50, 50))
+    weights = weights / weights.sum()
     ranked = np.argsort(scores)[::-1][:limit]
+    top_score = float(scores[ranked[0]])
+    second_score = float(scores[ranked[1]]) if len(ranked) > 1 else top_score
+    margin = top_score - second_score
+    confidence = float(weights[ranked[0]])
+    uncertainty = "high" if confidence < 0.55 or margin < 0.15 else ("medium" if confidence < 0.75 or margin < 0.5 else "lower")
     return [
-        {'disease': diseases_list[int(index)], 'score': round(float(scores[index]), 2)}
+        {'disease': diseases_list[int(index)], 'score': round(float(scores[index]), 2),
+         'relative_confidence': round(float(weights[index]), 4),
+         'uncertainty': uncertainty}
         for index in ranked
     ]
 
@@ -216,7 +235,8 @@ def home():
             return render_template('index.html', predicted_disease=predicted_disease,
                                    possible_diseases=possible_diseases, dis_des=dis_des,
                                    my_precautions=my_precautions, medications=medications, my_diet=rec_diet,
-                                   workout=workout)
+                                   workout=workout,
+                                   uncertainty=possible_diseases[0]['uncertainty'])
     
     return render_template('index.html', symptom_options=sorted(symptoms_dict))
 
@@ -241,9 +261,13 @@ def patient_history_page():
 @login_required
 def create_ai_assessment():
     data = request.get_json(silent=True) or {}
-    symptoms = [str(x).strip().lower() for x in data.get('symptoms', []) if str(x).strip()]
-    if not symptoms:
-        return jsonify({'error': 'At least one symptom is required'}), 400
+    raw_symptoms = data.get('symptoms', [])
+    if isinstance(raw_symptoms, str):
+        raw_symptoms = raw_symptoms.split(',')
+    symptoms = list(dict.fromkeys(str(x).strip().lower() for x in raw_symptoms if str(x).strip()))
+    if len(symptoms) < MIN_SYMPTOMS:
+        return jsonify({'error': f'At least {MIN_SYMPTOMS} distinct symptoms are required',
+                        'minimum_symptoms': MIN_SYMPTOMS}), 400
     unknown = [x for x in symptoms if x not in symptoms_dict]
     if unknown:
         return jsonify({'error': 'Unknown symptom(s)', 'unknown': unknown}), 400
@@ -253,18 +277,28 @@ def create_ai_assessment():
         patient = PatientProfile.query.filter_by(patient_id=patient_id).first()
         if not patient:
             return jsonify({'error': 'Patient not found'}), 404
+        _, grant = _active_grant(patient_id, current_user.doctor_profile.id) if current_user.doctor_profile else (None, None)
+        if not grant:
+            return jsonify({'error': 'Active patient consent is required'}), 403
     if current_user.role not in {'patient', 'doctor'}:
         return jsonify({'error': 'Clinical access required'}), 403
-    possible = get_possible_diseases(symptoms)
     urgent = sorted(set(symptoms) & EMERGENCY_SYMPTOMS)
+    if urgent:
+        possible = []
+        guidance = ('Urgent symptoms detected: ' + ', '.join(urgent) +
+                    '. Seek emergency medical care now. Do not rely on this AI assessment.')
+    else:
+        possible = get_possible_diseases(symptoms)
+        guidance = None
     assessment = AIAssessment(patient_id=patient.id if patient else None,
                               requested_by_user_id=current_user.id, symptoms=symptoms,
-                              possible_conditions=possible, model_version='svc-linear-v1',
-                              urgent_guidance=('Seek urgent medical care now.' if urgent else None))
+                              possible_conditions=possible, model_version='svc-1.9.1',
+                              urgent_guidance=guidance)
     db.session.add(assessment)
     db.session.commit()
     return jsonify({'assessment_id': assessment.id, 'model_version': assessment.model_version,
                     'possible_conditions': possible, 'urgent_guidance': assessment.urgent_guidance,
+                    'uncertainty': possible[0]['uncertainty'] if possible else 'urgent',
                     'disclaimer': 'AI-generated decision support, not a confirmed diagnosis.'}), 201
 
 

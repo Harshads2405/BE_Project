@@ -1,4 +1,4 @@
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 import os
 import secrets
 from io import BytesIO
@@ -23,6 +23,7 @@ from ehr_models import (db, DoctorProfile, PatientProfile, PasswordResetToken, U
                         PatientAllergy, ChronicCondition, RecordRevision,
                         Prescription, PrescriptionItem, LaboratoryTest,
                         MedicalDocument, HospitalAdmission, DischargeSummary, AuditLog)
+from ehr_models import FollowUpAppointment
 
 auth_bp = Blueprint("auth", __name__, url_prefix="/api/auth")
 limiter = Limiter(key_func=get_remote_address, storage_uri="memory://")
@@ -31,6 +32,44 @@ EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 def _json_error(message, status=400):
     return jsonify({"error": message}), status
+
+
+def _parse_date(value, field):
+    if not value:
+        return None, None
+    try:
+        return date.fromisoformat(str(value)), None
+    except ValueError:
+        return None, f"{field} must use YYYY-MM-DD format"
+
+
+def _parse_datetime(value, field):
+    if not value:
+        return None, None
+    try:
+        return datetime.fromisoformat(str(value).replace("Z", "+00:00")).replace(tzinfo=None), None
+    except ValueError:
+        return None, f"{field} must use ISO-8601 format"
+
+
+def _patient_json(profile):
+    age = None
+    if profile.date_of_birth:
+        today = date.today()
+        age = today.year - profile.date_of_birth.year - ((today.month, today.day) <
+                                                         (profile.date_of_birth.month, profile.date_of_birth.day))
+    bmi = None
+    if profile.height_cm and profile.weight_kg and float(profile.height_cm) > 0:
+        bmi = round(float(profile.weight_kg) / (float(profile.height_cm) / 100) ** 2, 2)
+    return {"id": profile.id, "patient_id": profile.patient_id, "full_name": profile.full_name,
+            "date_of_birth": profile.date_of_birth.isoformat() if profile.date_of_birth else None,
+            "age": age, "gender": profile.gender, "blood_group": profile.blood_group,
+            "mobile": profile.mobile, "address": profile.address,
+            "emergency_contact_name": profile.emergency_contact_name,
+            "emergency_contact_number": profile.emergency_contact_number,
+            "height_cm": float(profile.height_cm) if profile.height_cm is not None else None,
+            "weight_kg": float(profile.weight_kg) if profile.weight_kg is not None else None,
+            "bmi": bmi, "email": profile.user.email if profile.user else None}
 
 
 def audit(action, resource_type, resource_id=None, metadata=None):
@@ -65,6 +104,11 @@ def register_patient():
     email = (data.get("email") or "").strip().lower()
     password = data.get("password") or ""
     name = (data.get("full_name") or "").strip()
+    dob, dob_error = _parse_date(data.get("date_of_birth"), "date_of_birth")
+    if dob_error:
+        return _json_error(dob_error)
+    if dob and dob > date.today():
+        return _json_error("date_of_birth cannot be in the future")
     if not EMAIL_RE.match(email) or len(password) < 12 or not name:
         return _json_error("full_name, valid email, and a password of at least 12 characters are required")
     if User.query.filter_by(email=email).first():
@@ -73,7 +117,11 @@ def register_patient():
     user.set_password(password)
     profile = PatientProfile(user=user, patient_id=PatientProfile.new_public_id(), full_name=name,
                              mobile=data.get("mobile"), gender=data.get("gender"),
-                             blood_group=data.get("blood_group"))
+                             blood_group=data.get("blood_group"), date_of_birth=dob,
+                             address=data.get("address"),
+                             emergency_contact_name=data.get("emergency_contact_name"),
+                             emergency_contact_number=data.get("emergency_contact_number"),
+                             height_cm=data.get("height_cm"), weight_kg=data.get("weight_kg"))
     db.session.add(user)
     db.session.add(profile)
     db.session.commit()
@@ -95,7 +143,10 @@ def register_doctor():
     user = User(email=email, role="doctor")
     user.set_password(password)
     profile = DoctorProfile(user=user, doctor_id=f"DOC-{datetime.utcnow().year}-{User.query.count()+1:06d}",
-                            full_name=name, registration_number=registration)
+                            full_name=name, registration_number=registration,
+                            mobile=data.get("mobile"), medical_council=data.get("medical_council"),
+                            qualification=data.get("qualification"), specialization=data.get("specialization"),
+                            department=data.get("department"), years_experience=data.get("years_experience"))
     db.session.add(user)
     db.session.add(profile)
     db.session.commit()
@@ -185,6 +236,73 @@ def me():
     return jsonify(result)
 
 
+@auth_bp.get("/patients/me")
+@login_required
+def patient_profile_me():
+    if current_user.role != "patient" or not current_user.patient_profile:
+        return _json_error("Patient access required", 403)
+    return jsonify(_patient_json(current_user.patient_profile))
+
+
+@auth_bp.patch("/patients/me")
+@login_required
+def update_patient_profile():
+    if current_user.role != "patient" or not current_user.patient_profile:
+        return _json_error("Patient access required", 403)
+    csrf_error = _require_csrf()
+    if csrf_error:
+        return csrf_error
+    data = request.get_json(silent=True) or {}
+    profile = current_user.patient_profile
+    allowed = {"full_name", "mobile", "gender", "blood_group", "address",
+               "emergency_contact_name", "emergency_contact_number", "height_cm", "weight_kg"}
+    for field in allowed:
+        if field in data:
+            setattr(profile, field, data[field])
+    db.session.commit()
+    audit("patient_profile_updated", "patient_profile", profile.id)
+    db.session.commit()
+    return jsonify(_patient_json(profile))
+
+
+@auth_bp.get("/doctors/me")
+@login_required
+def doctor_profile_me():
+    if current_user.role != "doctor" or not current_user.doctor_profile:
+        return _json_error("Doctor access required", 403)
+    doctor = current_user.doctor_profile
+    affiliations = DoctorHospitalAffiliation.query.filter_by(doctor_id=doctor.id).all()
+    return jsonify({"doctor_id": doctor.doctor_id, "full_name": doctor.full_name,
+                    "email": current_user.email, "mobile": doctor.mobile,
+                    "registration_number": doctor.registration_number,
+                    "medical_council": doctor.medical_council, "qualification": doctor.qualification,
+                    "specialization": doctor.specialization, "department": doctor.department,
+                    "years_experience": doctor.years_experience,
+                    "verification_status": doctor.verification_status,
+                    "hospitals": [{"hospital_id": h.hospital_id, "name": h.name,
+                                   "department": a.department, "active": a.active}
+                                  for a in affiliations for h in [db.session.get(Hospital, a.hospital_id)] if h]})
+
+
+@auth_bp.get("/doctor/patients/search")
+@login_required
+def search_patient():
+    if current_user.role != "doctor" or not current_user.doctor_profile:
+        return _json_error("Doctor access required", 403)
+    patient_id = (request.args.get("patient_id") or "").strip().upper()
+    if not patient_id:
+        return _json_error("patient_id is required")
+    patient = PatientProfile.query.filter_by(patient_id=patient_id).first()
+    if not patient:
+        return _json_error("Patient not found", 404)
+    grant = PatientAccessGrant.query.filter_by(patient_id=patient.id, doctor_id=current_user.doctor_profile.id,
+                                               revoked_at=None).filter(PatientAccessGrant.expires_at > datetime.utcnow()).first()
+    # Search intentionally returns identity-minimal data until the patient grants access.
+    return jsonify({"patient_id": patient.patient_id, "name": patient.full_name,
+                    "access_granted": bool(grant),
+                    "grant_expires_at": grant.expires_at.isoformat() if grant else None})
+
+
 @auth_bp.post("/admin/doctors/<int:doctor_id>/verify")
 @login_required
 def verify_doctor(doctor_id):
@@ -211,7 +329,82 @@ def admin_dashboard():
         "pending_doctors": DoctorProfile.query.filter_by(verification_status="pending").count(),
         "hospitals": Hospital.query.count(),
         "pending_hospitals": Hospital.query.filter_by(verification_status="pending").count(),
+        "encounters": MedicalEncounter.query.count(),
+        "audit_events": AuditLog.query.count(),
     })
+
+
+def _admin_required():
+    return current_user.is_authenticated and current_user.role == "admin"
+
+
+@auth_bp.get("/admin/doctors")
+@login_required
+def admin_doctors():
+    if not _admin_required():
+        return _json_error("Administrator access required", 403)
+    status = request.args.get("status")
+    query = DoctorProfile.query
+    if status:
+        query = query.filter_by(verification_status=status)
+    page = max(request.args.get("page", 1, type=int), 1)
+    pagination = query.order_by(DoctorProfile.id.desc()).paginate(page=page, per_page=50, error_out=False)
+    return jsonify({"doctors": [{"id": x.id, "doctor_id": x.doctor_id, "full_name": x.full_name,
+                                 "email": x.user.email if x.user else None,
+                                 "registration_number": x.registration_number,
+                                 "specialization": x.specialization,
+                                 "verification_status": x.verification_status,
+                                 "account_status": x.user.status if x.user else None}
+                                for x in pagination.items],
+                    "pagination": {"page": pagination.page, "pages": pagination.pages, "total": pagination.total}})
+
+
+@auth_bp.post("/admin/doctors/<int:doctor_id>/status")
+@login_required
+def admin_doctor_status(doctor_id):
+    if not _admin_required():
+        return _json_error("Administrator access required", 403)
+    csrf_error = _require_csrf()
+    if csrf_error:
+        return csrf_error
+    doctor = DoctorProfile.query.get_or_404(doctor_id)
+    status = (request.get_json(silent=True) or {}).get("status")
+    if status not in {"active", "suspended"}:
+        return _json_error("status must be active or suspended")
+    doctor.user.status = status
+    db.session.add(doctor.user)
+    audit("doctor_account_status_changed", "doctor", doctor.id, {"status": status})
+    db.session.commit()
+    return jsonify({"doctor_id": doctor.doctor_id, "status": status})
+
+
+@auth_bp.get("/admin/hospitals")
+@login_required
+def admin_hospitals():
+    if not _admin_required():
+        return _json_error("Administrator access required", 403)
+    return jsonify({"hospitals": [{"id": h.id, "hospital_id": h.hospital_id, "name": h.name,
+                                   "registration_number": h.registration_number, "hospital_type": h.hospital_type,
+                                   "city": h.city, "state": h.state, "verification_status": h.verification_status,
+                                   "active": h.active} for h in Hospital.query.order_by(Hospital.name).all()]})
+
+
+@auth_bp.patch("/admin/hospitals/<hospital_id>")
+@login_required
+def update_hospital(hospital_id):
+    if not _admin_required():
+        return _json_error("Administrator access required", 403)
+    csrf_error = _require_csrf()
+    if csrf_error:
+        return csrf_error
+    hospital = Hospital.query.filter_by(hospital_id=hospital_id).first_or_404()
+    data = request.get_json(silent=True) or {}
+    for field in ("name", "hospital_type", "address", "city", "state", "postal_code",
+                  "contact_number", "email", "website", "departments", "active"):
+        if field in data:
+            setattr(hospital, field, data[field])
+    db.session.commit()
+    return jsonify({"hospital_id": hospital.hospital_id, "updated": True})
 
 
 @auth_bp.post("/admin/hospitals")
@@ -288,9 +481,15 @@ def request_patient_access():
         doctor_id=current_user.doctor_profile.id, hospital_id=hospital.id, active=True).first()
     if not patient or not hospital or not affiliation:
         return _json_error("Patient, active hospital, or doctor affiliation not found", 404)
+    duplicate = PatientAccessRequest.query.filter_by(patient_id=patient.id,
+                                                      doctor_id=current_user.doctor_profile.id,
+                                                      hospital_id=hospital.id, status="pending").first()
+    if duplicate:
+        return _json_error("An access request is already pending", 409)
     item = PatientAccessRequest(patient_id=patient.id, doctor_id=current_user.doctor_profile.id,
                                 hospital_id=hospital.id, purpose=(data.get("purpose") or "Consultation"))
     db.session.add(item)
+    audit("patient_access_requested", "patient", patient.id, {"hospital_id": hospital.hospital_id})
     db.session.commit()
     return jsonify({"request_id": item.id, "status": item.status}), 201
 
@@ -302,8 +501,23 @@ def list_access_requests():
         return _json_error("Patient access required", 403)
     requests = PatientAccessRequest.query.filter_by(patient_id=current_user.patient_profile.id,
                                                      status="pending").all()
-    return jsonify({"requests": [{"id": x.id, "purpose": x.purpose, "created_at": x.created_at.isoformat()}
+    return jsonify({"requests": [{"id": x.id, "purpose": x.purpose, "status": x.status,
+                                   "doctor_id": x.doctor_id, "hospital_id": x.hospital_id,
+                                   "created_at": x.created_at.isoformat()}
                                   for x in requests]})
+
+
+@auth_bp.get("/doctor/access-requests")
+@login_required
+def doctor_access_requests():
+    if current_user.role != "doctor" or not current_user.doctor_profile:
+        return _json_error("Doctor access required", 403)
+    items = PatientAccessRequest.query.filter_by(doctor_id=current_user.doctor_profile.id).order_by(
+        PatientAccessRequest.created_at.desc()).all()
+    return jsonify({"requests": [{"id": x.id, "patient_id": db.session.get(PatientProfile, x.patient_id).patient_id,
+                                   "hospital_id": db.session.get(Hospital, x.hospital_id).hospital_id,
+                                   "purpose": x.purpose, "status": x.status,
+                                   "created_at": x.created_at.isoformat()} for x in items]})
 
 
 @auth_bp.get("/access-grants")
@@ -329,6 +543,7 @@ def revoke_access(grant_id):
     grant = PatientAccessGrant.query.filter_by(id=grant_id, patient_id=current_user.patient_profile.id,
                                                revoked_at=None).first_or_404()
     grant.revoked_at = datetime.utcnow()
+    audit("patient_access_revoked", "access_grant", grant.id)
     db.session.commit()
     return jsonify({"grant_id": grant.id, "revoked": True})
 
@@ -355,6 +570,65 @@ def _active_grant(patient_id, doctor_id):
     return patient, grant
 
 
+def _encounter_json(encounter, include_private=True):
+    patient = db.session.get(PatientProfile, encounter.patient_id)
+    doctor = db.session.get(DoctorProfile, encounter.doctor_id)
+    hospital = db.session.get(Hospital, encounter.hospital_id)
+    symptoms = EncounterSymptom.query.filter_by(encounter_id=encounter.id).all()
+    vitals = VitalSign.query.filter_by(encounter_id=encounter.id).order_by(VitalSign.measured_at.desc()).first()
+    exam = MedicalExamination.query.filter_by(encounter_id=encounter.id).first()
+    diagnoses = Diagnosis.query.filter_by(encounter_id=encounter.id).all()
+    treatment = TreatmentRecord.query.filter_by(encounter_id=encounter.id).first()
+    result = {"id": encounter.id, "patient_id": patient.patient_id if patient else None,
+              "doctor_id": doctor.doctor_id if doctor else None,
+              "doctor_name": doctor.full_name if doctor else None,
+              "hospital_id": hospital.hospital_id if hospital else None,
+              "hospital_name": hospital.name if hospital else None,
+              "department": encounter.department, "encounter_type": encounter.encounter_type,
+              "encounter_at": encounter.encounter_at.isoformat(), "status": encounter.status,
+              "finalized_at": encounter.finalized_at.isoformat() if encounter.finalized_at else None,
+              "chief_complaint": encounter.chief_complaint, "reason_for_visit": encounter.reason_for_visit,
+              "symptoms": [{"name": x.name, "duration": x.duration, "severity": x.severity,
+                            "onset_date": x.onset_date.isoformat() if x.onset_date else None, "notes": x.notes}
+                           for x in symptoms],
+              "vitals": None if not vitals else {"temperature_c": float(vitals.temperature_c) if vitals.temperature_c is not None else None,
+                          "systolic_bp": vitals.systolic_bp, "diastolic_bp": vitals.diastolic_bp,
+                          "heart_rate": vitals.heart_rate, "respiratory_rate": vitals.respiratory_rate,
+                          "oxygen_saturation": float(vitals.oxygen_saturation) if vitals.oxygen_saturation is not None else None,
+                          "weight_kg": float(vitals.weight_kg) if vitals.weight_kg is not None else None,
+                          "height_cm": float(vitals.height_cm) if vitals.height_cm is not None else None,
+                          "blood_glucose": float(vitals.blood_glucose) if vitals.blood_glucose is not None else None,
+                          "measured_at": vitals.measured_at.isoformat()},
+              "examination": None if not exam else {"general_examination": exam.general_examination,
+                          "physical_findings": exam.physical_findings, "clinical_observations": exam.clinical_observations,
+                          "allergies": exam.allergies, "existing_conditions": exam.existing_conditions},
+              "diagnoses": [{"id": x.id, "condition_name": x.condition_name, "diagnosis_type": x.diagnosis_type,
+                             "icd10_code": x.icd10_code, "severity": x.severity, "notes": x.notes} for x in diagnoses],
+              "treatment": None if not treatment else {"treatment_plan": treatment.treatment_plan,
+                          "procedures": treatment.procedures, "instructions": treatment.instructions,
+                          "start_date": treatment.start_date.isoformat() if treatment.start_date else None,
+                          "end_date": treatment.end_date.isoformat() if treatment.end_date else None}}
+    if include_private:
+        result["laboratory_tests"] = [{"id": x.id, "test_name": x.test_name, "category": x.category,
+                                       "ordered_at": x.ordered_at.isoformat(),
+                                       "performed_at": x.performed_at.isoformat() if x.performed_at else None,
+                                       "result": x.result, "unit": x.unit, "reference_range": x.reference_range,
+                                       "result_status": x.result_status, "laboratory_name": x.laboratory_name,
+                                       "interpretation": x.interpretation}
+                                      for x in LaboratoryTest.query.filter_by(encounter_id=encounter.id).all()]
+        result["documents"] = [{"id": x.id, "name": x.original_name, "mime_type": x.mime_type,
+                                "size_bytes": x.size_bytes, "download_url": f"/api/auth/documents/{x.id}/download"}
+                               for x in MedicalDocument.query.filter_by(encounter_id=encounter.id).all()]
+        admission = HospitalAdmission.query.filter_by(encounter_id=encounter.id).first()
+        result["admission"] = None if not admission else {"id": admission.id, "admitted_at": admission.admitted_at.isoformat(),
+                      "reason": admission.reason, "ward": admission.ward, "room_number": admission.room_number,
+                      "bed_number": admission.bed_number, "admission_diagnosis": admission.admission_diagnosis,
+                      "condition_at_admission": admission.condition_at_admission,
+                      "discharged": bool(DischargeSummary.query.filter_by(admission_id=admission.id).first()),
+                      "discharge_pdf": f"/api/auth/admissions/{admission.id}/discharge.pdf"}
+    return result
+
+
 @auth_bp.post("/encounters")
 @login_required
 def create_encounter():
@@ -379,8 +653,18 @@ def create_encounter():
     db.session.add(encounter)
     db.session.flush()
     for item in data.get("symptoms", []):
+        if not item.get("name"):
+            db.session.rollback()
+            return _json_error("Every symptom requires a name")
+        onset, onset_error = _parse_date(item.get("onset_date"), "symptom.onset_date")
+        if onset_error:
+            db.session.rollback()
+            return _json_error(onset_error)
         db.session.add(EncounterSymptom(encounter_id=encounter.id, name=item.get("name", ""),
                                         duration=item.get("duration"), severity=item.get("severity"), notes=item.get("notes")))
+        if onset:
+            db.session.flush()
+            db.session.query(EncounterSymptom).filter_by(encounter_id=encounter.id).order_by(EncounterSymptom.id.desc()).first().onset_date = onset
     if data.get("vitals"):
         db.session.add(VitalSign(encounter_id=encounter.id, **{k: data["vitals"].get(k) for k in
                          ("temperature_c", "systolic_bp", "diastolic_bp", "heart_rate", "respiratory_rate",
@@ -389,6 +673,9 @@ def create_encounter():
         db.session.add(MedicalExamination(encounter_id=encounter.id, **{k: data["examination"].get(k) for k in
                          ("general_examination", "physical_findings", "clinical_observations", "allergies", "existing_conditions")}))
     for item in data.get("diagnoses", []):
+        if not item.get("condition_name"):
+            db.session.rollback()
+            return _json_error("Every diagnosis requires condition_name")
         db.session.add(Diagnosis(encounter_id=encounter.id, condition_name=item.get("condition_name", ""),
                                  diagnosis_type=item.get("diagnosis_type", "provisional"), icd10_code=item.get("icd10_code"),
                                  severity=item.get("severity"), notes=item.get("notes")))
@@ -397,6 +684,59 @@ def create_encounter():
                          ("treatment_plan", "procedures", "instructions")}))
     db.session.commit()
     return jsonify({"encounter_id": encounter.id, "status": encounter.status}), 201
+
+
+def _doctor_encounter_or_403(encounter_id):
+    if current_user.role != "doctor" or not current_user.doctor_profile:
+        return None, _json_error("Doctor access required", 403)
+    encounter = MedicalEncounter.query.filter_by(id=encounter_id,
+                                                  doctor_id=current_user.doctor_profile.id).first()
+    if not encounter:
+        return None, _json_error("Encounter not found", 404)
+    patient = db.session.get(PatientProfile, encounter.patient_id)
+    _, grant = _active_grant(patient.patient_id, current_user.doctor_profile.id)
+    if not grant:
+        return None, _json_error("Active patient consent is required", 403)
+    return encounter, None
+
+
+@auth_bp.get("/encounters/<int:encounter_id>")
+@login_required
+def get_encounter(encounter_id):
+    encounter = MedicalEncounter.query.get_or_404(encounter_id)
+    patient = db.session.get(PatientProfile, encounter.patient_id)
+    allowed = bool(current_user.role == "patient" and current_user.patient_profile and
+                   current_user.patient_profile.id == patient.id)
+    if current_user.role == "doctor" and current_user.doctor_profile:
+        _, grant = _active_grant(patient.patient_id, current_user.doctor_profile.id)
+        allowed = bool(grant)
+    if not allowed:
+        return _json_error("Access denied", 403)
+    return jsonify(_encounter_json(encounter))
+
+
+@auth_bp.patch("/encounters/<int:encounter_id>")
+@login_required
+def update_encounter(encounter_id):
+    encounter, error = _doctor_encounter_or_403(encounter_id)
+    if error:
+        return error
+    csrf_error = _require_csrf()
+    if csrf_error:
+        return csrf_error
+    if encounter.status == "finalized":
+        return _json_error("Finalized encounters are append-only; submit an amendment", 409)
+    data = request.get_json(silent=True) or {}
+    for field in ("department", "chief_complaint", "reason_for_visit"):
+        if field in data:
+            setattr(encounter, field, data[field])
+    if "encounter_at" in data:
+        parsed, parse_error = _parse_datetime(data["encounter_at"], "encounter_at")
+        if parse_error:
+            return _json_error(parse_error)
+        encounter.encounter_at = parsed
+    db.session.commit()
+    return jsonify(_encounter_json(encounter))
 
 
 @auth_bp.get("/patients/<patient_id>/history")
@@ -413,6 +753,18 @@ def patient_history(patient_id):
         return _json_error("Clinical access required", 403)
     patient = PatientProfile.query.filter_by(patient_id=patient_id.upper()).first_or_404()
     query = MedicalEncounter.query.filter_by(patient_id=patient.id)
+    if request.args.get("hospital_id"):
+        hospital = Hospital.query.filter_by(hospital_id=request.args["hospital_id"]).first()
+        if not hospital:
+            return jsonify({"patient_id": patient.patient_id, "encounters": [],
+                            "pagination": {"page": 1, "per_page": 20, "total": 0, "pages": 0}})
+        query = query.filter_by(hospital_id=hospital.id)
+    if request.args.get("doctor_id"):
+        doctor = DoctorProfile.query.filter_by(doctor_id=request.args["doctor_id"]).first()
+        if not doctor:
+            return jsonify({"patient_id": patient.patient_id, "encounters": [],
+                            "pagination": {"page": 1, "per_page": 20, "total": 0, "pages": 0}})
+        query = query.filter_by(doctor_id=doctor.id)
     if request.args.get("visit_type"):
         query = query.filter_by(encounter_type=request.args["visit_type"])
     if request.args.get("from"):
@@ -425,6 +777,9 @@ def patient_history(patient_id):
     records = pagination.items
     return jsonify({"patient_id": patient.patient_id, "encounters": [
         {"id": x.id, "encounter_type": x.encounter_type, "encounter_at": x.encounter_at.isoformat(),
+         "hospital_id": db.session.get(Hospital, x.hospital_id).hospital_id if db.session.get(Hospital, x.hospital_id) else None,
+         "hospital_name": db.session.get(Hospital, x.hospital_id).name if db.session.get(Hospital, x.hospital_id) else None,
+         "doctor_name": db.session.get(DoctorProfile, x.doctor_id).full_name if db.session.get(DoctorProfile, x.doctor_id) else None,
          "chief_complaint": x.chief_complaint, "status": x.status} for x in records
     ], "pagination": {"page": pagination.page, "per_page": pagination.per_page,
                        "total": pagination.total, "pages": pagination.pages}})
@@ -457,7 +812,7 @@ def doctor_dashboard():
     encounters = MedicalEncounter.query.filter_by(doctor_id=doctor_id).order_by(MedicalEncounter.encounter_at.desc()).all()
     return jsonify({"doctor_id": current_user.doctor_profile.doctor_id,
                     "verification_status": current_user.doctor_profile.verification_status,
-                    "recent_consultations": [{"id": x.id, "patient_id": PatientProfile.query.get(x.patient_id).patient_id,
+                    "recent_consultations": [{"id": x.id, "patient_id": db.session.get(PatientProfile, x.patient_id).patient_id,
                                                "date": x.encounter_at.isoformat(), "status": x.status}
                                               for x in encounters[:10]],
                     "total_consultations": len(encounters),
@@ -552,7 +907,7 @@ def create_prescription(encounter_id):
     if csrf_error:
         return csrf_error
     encounter = MedicalEncounter.query.filter_by(id=encounter_id, doctor_id=current_user.doctor_profile.id).first_or_404()
-    patient = PatientProfile.query.get(encounter.patient_id)
+    patient = db.session.get(PatientProfile, encounter.patient_id)
     grant = PatientAccessGrant.query.filter_by(patient_id=patient.id, doctor_id=current_user.doctor_profile.id,
                                                revoked_at=None).filter(PatientAccessGrant.expires_at > datetime.utcnow()).first()
     if not grant:
@@ -568,9 +923,15 @@ def create_prescription(encounter_id):
     for item in item_data:
         if not item.get("medicine_name"):
             return _json_error("Every medication requires medicine_name")
+        start_date, start_error = _parse_date(item.get("start_date"), "start_date")
+        end_date, end_error = _parse_date(item.get("end_date"), "end_date")
+        if start_error or end_error:
+            db.session.rollback()
+            return _json_error(start_error or end_error)
         db.session.add(PrescriptionItem(prescription_id=prescription.id, **{k: item.get(k) for k in (
-            "medicine_name", "generic_name", "medicine_type", "strength", "dosage", "dosage_unit",
-            "route", "frequency", "duration", "instructions")}))
+            "medicine_name", "generic_name", "brand_name", "medicine_type", "strength", "dosage", "dosage_unit",
+            "route", "frequency", "duration", "instructions", "timing", "total_quantity",
+            "before_after_food", "reason_for_prescribing")}, start_date=start_date, end_date=end_date))
     db.session.commit()
     return jsonify({"prescription_id": prescription.prescription_id, "status": prescription.status}), 201
 
@@ -760,13 +1121,17 @@ def discharge_admission(admission_id):
     if csrf_error:
         return csrf_error
     admission = HospitalAdmission.query.get_or_404(admission_id)
-    encounter = MedicalEncounter.query.get(admission.encounter_id)
+    encounter = db.session.get(MedicalEncounter, admission.encounter_id)
     if encounter.doctor_id != current_user.doctor_profile.id:
         return _json_error("Access denied", 403)
     data = request.get_json(silent=True) or {}
     if not data.get("summary"):
         return _json_error("summary is required")
+    follow_up_date, date_error = _parse_date(data.get("follow_up_date"), "follow_up_date")
+    if date_error:
+        return _json_error(date_error)
     item = DischargeSummary(admission_id=admission.id, summary=data["summary"], final_diagnosis=data.get("final_diagnosis"),
+                            follow_up_date=follow_up_date,
                             treatment_provided=data.get("treatment_provided"), condition_at_discharge=data.get("condition_at_discharge"),
                             discharge_medications=data.get("discharge_medications"), dietary_instructions=data.get("dietary_instructions"),
                             activity_restrictions=data.get("activity_restrictions"), follow_up_instructions=data.get("follow_up_instructions"))
@@ -779,7 +1144,7 @@ def discharge_admission(admission_id):
 @login_required
 def download_medical_document(document_id):
     document = MedicalDocument.query.get_or_404(document_id)
-    patient = PatientProfile.query.get(document.patient_id)
+    patient = db.session.get(PatientProfile, document.patient_id)
     allowed = False
     if current_user.role == "patient":
         allowed = bool(current_user.patient_profile and current_user.patient_profile.id == patient.id)
@@ -800,7 +1165,7 @@ def download_medical_document(document_id):
 @login_required
 def discharge_pdf(admission_id):
     admission = HospitalAdmission.query.get_or_404(admission_id)
-    patient = PatientProfile.query.get(admission.patient_id)
+    patient = db.session.get(PatientProfile, admission.patient_id)
     allowed = bool(current_user.role == "patient" and current_user.patient_profile and
                    current_user.patient_profile.id == patient.id)
     if current_user.role == "doctor":
@@ -858,11 +1223,15 @@ def approve_access(request_id):
     item = PatientAccessRequest.query.filter_by(id=request_id, patient_id=current_user.patient_profile.id,
                                                 status="pending").first_or_404()
     data = request.get_json(silent=True) or {}
-    days = min(max(int(data.get("days", 7)), 1), 30)
+    try:
+        days = min(max(int(data.get("days", 7)), 1), 30)
+    except (TypeError, ValueError):
+        return _json_error("days must be an integer from 1 to 30")
     item.status = "approved"
     grant = PatientAccessGrant(request_id=item.id, patient_id=item.patient_id, doctor_id=item.doctor_id,
                                hospital_id=item.hospital_id, expires_at=datetime.utcnow() + timedelta(days=days))
     db.session.add(grant)
+    audit("patient_access_approved", "access_request", item.id, {"days": days})
     db.session.commit()
     return jsonify({"grant_id": grant.id, "expires_at": grant.expires_at.isoformat()})
 
@@ -878,5 +1247,71 @@ def reject_access(request_id):
     item = PatientAccessRequest.query.filter_by(id=request_id, patient_id=current_user.patient_profile.id,
                                                 status="pending").first_or_404()
     item.status = "rejected"
+    audit("patient_access_rejected", "access_request", item.id)
     db.session.commit()
     return jsonify({"status": "rejected"})
+
+
+@auth_bp.post("/follow-ups")
+@login_required
+def create_follow_up():
+    if current_user.role != "doctor" or not current_user.doctor_profile:
+        return _json_error("Doctor access required", 403)
+    csrf_error = _require_csrf()
+    if csrf_error:
+        return csrf_error
+    data = request.get_json(silent=True) or {}
+    patient, grant = _active_grant(data.get("patient_id", ""), current_user.doctor_profile.id)
+    hospital = Hospital.query.filter_by(hospital_id=data.get("hospital_id"), active=True).first()
+    scheduled_at, date_error = _parse_datetime(data.get("scheduled_at"), "scheduled_at")
+    if date_error:
+        return _json_error(date_error)
+    affiliation = hospital and DoctorHospitalAffiliation.query.filter_by(
+        doctor_id=current_user.doctor_profile.id, hospital_id=hospital.id, active=True).first()
+    if not patient or not grant or not hospital or not affiliation or not scheduled_at:
+        return _json_error("Active consent, hospital affiliation, patient_id, hospital_id, and scheduled_at are required", 400)
+    appointment = FollowUpAppointment(patient_id=patient.id, doctor_id=current_user.doctor_profile.id,
+                                      hospital_id=hospital.id, encounter_id=data.get("encounter_id"),
+                                      scheduled_at=scheduled_at, reason=data.get("reason"), notes=data.get("notes"))
+    db.session.add(appointment)
+    db.session.commit()
+    return jsonify({"follow_up_id": appointment.id, "scheduled_at": appointment.scheduled_at.isoformat(),
+                    "status": appointment.status}), 201
+
+
+@auth_bp.get("/patients/me/follow-ups")
+@login_required
+def patient_follow_ups():
+    if current_user.role != "patient" or not current_user.patient_profile:
+        return _json_error("Patient access required", 403)
+    items = FollowUpAppointment.query.filter_by(patient_id=current_user.patient_profile.id).order_by(
+        FollowUpAppointment.scheduled_at.asc()).all()
+    return jsonify({"follow_ups": [{"id": x.id, "scheduled_at": x.scheduled_at.isoformat(),
+                                    "reason": x.reason, "status": x.status,
+                                    "doctor_id": db.session.get(DoctorProfile, x.doctor_id).doctor_id if db.session.get(DoctorProfile, x.doctor_id) else None,
+                                    "hospital_id": db.session.get(Hospital, x.hospital_id).hospital_id if db.session.get(Hospital, x.hospital_id) else None}
+                                   for x in items]})
+
+
+@auth_bp.patch("/follow-ups/<int:follow_up_id>")
+@login_required
+def update_follow_up(follow_up_id):
+    if current_user.role != "doctor" or not current_user.doctor_profile:
+        return _json_error("Doctor access required", 403)
+    csrf_error = _require_csrf()
+    if csrf_error:
+        return csrf_error
+    item = FollowUpAppointment.query.filter_by(id=follow_up_id, doctor_id=current_user.doctor_profile.id).first_or_404()
+    data = request.get_json(silent=True) or {}
+    if "status" in data and data["status"] not in {"scheduled", "completed", "cancelled", "missed"}:
+        return _json_error("Invalid follow-up status")
+    if "scheduled_at" in data:
+        scheduled, date_error = _parse_datetime(data["scheduled_at"], "scheduled_at")
+        if date_error:
+            return _json_error(date_error)
+        item.scheduled_at = scheduled
+    for field in ("reason", "notes", "status"):
+        if field in data:
+            setattr(item, field, data[field])
+    db.session.commit()
+    return jsonify({"id": item.id, "scheduled_at": item.scheduled_at.isoformat(), "status": item.status})

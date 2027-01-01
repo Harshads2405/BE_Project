@@ -1,4 +1,6 @@
-# Personalized-Medical-Recommendation-System-with-Machine-Learning
+# MediCare AI — Integrated Patient Health Record and AI Healthcare Management System
+
+This repository contains a Flask-based multi-hospital electronic health record system integrated with a guarded symptom-assessment model. AI output is decision support only and is never a confirmed diagnosis or prescription.
 Welcome to our cutting-edge Personalized Medical Recommendation System, a powerful platform designed to assist users in understanding and managing their health. Leveraging the capabilities of machine learning, our system analyzes user-input symptoms to predict potential diseases accurately. Here's what sets our system apart:
 
 User-Friendly Interface: Our intuitive interface allows users to input their symptoms effortlessly, creating a seamless user experience.

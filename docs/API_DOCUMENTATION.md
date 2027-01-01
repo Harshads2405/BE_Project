@@ -1,16 +1,25 @@
-# API Documentation
+# REST API
 
-No REST API currently exists. The current application exposes HTML routes: `/`, `/predict`, `/about`, `/contact`, `/developer`, and `/blog`.
+All JSON API endpoints use the Flask session. Call GET /api/auth/csrf first and send the returned value as X-CSRF-Token for authenticated state-changing requests.
 
-Implemented API groups:
+## Authentication
 
-- Authentication: `/api/auth/register/patient`, `/api/auth/register/doctor`, `/api/auth/login`, `/api/auth/logout`, `/api/auth/me`, `/api/auth/csrf`, `/api/auth/forgot-password`, `/api/auth/reset-password`.
-- Consent: `/api/auth/access-requests`, `/api/auth/access-grants`, `/api/auth/access-grants/{id}/revoke`, and doctor access checks.
-- Clinical records: `/api/auth/encounters`, patient history, allergies, chronic conditions, finalization, and amendments.
-- Prescriptions: prescription creation/finalization, medication status, history, and PDF download.
-- Reports: laboratory tests, private document upload/download, admissions, and discharge PDF.
-- Dashboards: `/api/auth/patient/dashboard`, `/api/auth/doctor/dashboard`, `/api/auth/admin/dashboard`.
-- AI: `/api/ai/assessments` and clinician review of an assessment.
-- Administration: `/api/admin/audit-logs` for authorized audit monitoring.
+POST /api/auth/register/patient, POST /api/auth/register/doctor, POST /api/auth/login, POST /api/auth/logout, GET /api/auth/me, GET /api/auth/csrf, POST /api/auth/forgot-password, POST /api/auth/reset-password.
 
-State-changing authenticated requests require the session CSRF token in `X-CSRF-Token`. Clinical endpoints enforce role, patient consent, hospital affiliation, and object-level ownership. Responses use JSON errors such as `{ "error": "message" }` with appropriate HTTP status codes.
+## Patient
+
+GET/PATCH /api/auth/patients/me, GET /api/auth/patient/dashboard, GET /api/auth/patients/me/follow-ups, GET /api/auth/patients/{patient_id}/history, GET /api/auth/patients/{patient_id}/prescriptions, GET /api/auth/patients/{patient_id}/allergies, GET /api/auth/access-requests, POST /api/auth/access-requests/{id}/approve, POST /api/auth/access-requests/{id}/reject, GET /api/auth/access-grants, POST /api/auth/access-grants/{id}/revoke.
+
+## Doctor and clinical records
+
+GET /api/auth/doctors/me, GET /api/auth/doctor/patients/search, GET /api/auth/doctor/access-requests, POST /api/auth/access-requests, POST /api/auth/doctor/hospitals/{hospital_id}, POST /api/auth/encounters, GET/PATCH /api/auth/encounters/{id}, POST /api/auth/encounters/{id}/finalize, POST /api/auth/encounters/{id}/amendments, POST /api/auth/encounters/{id}/prescriptions, POST /api/auth/prescriptions/{id}/finalize, POST /api/auth/prescriptions/{id}/items/{item_id}/status, GET /api/auth/prescriptions/{id}/pdf, POST /api/auth/encounters/{id}/laboratory-tests, POST /api/auth/encounters/{id}/documents, GET /api/auth/documents/{id}/download, POST /api/auth/encounters/{id}/admissions, POST /api/auth/admissions/{id}/discharge, GET /api/auth/admissions/{id}/discharge.pdf, POST/PATCH /api/auth/follow-ups.
+
+## AI
+
+POST/GET /api/ai/assessments, POST /api/ai/assessments/{id}/review. AI responses are ranked possibilities with relative uncertainty and emergency guidance; they are never diagnoses, prescriptions, or treatment plans.
+
+## Administrator
+
+GET /api/auth/admin/dashboard, GET /api/auth/admin/doctors, POST /api/auth/admin/doctors/{id}/verify, POST /api/auth/admin/doctors/{id}/status, GET/POST /api/auth/admin/hospitals, PATCH /api/auth/admin/hospitals/{id}, POST /api/auth/admin/hospitals/{id}/verify, and GET /api/admin/audit-logs.
+
+Errors use { error: message } with a 4xx/5xx status. Medical record endpoints enforce consent and object-level authorization.

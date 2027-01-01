@@ -1,11 +1,15 @@
-# Security Baseline
+# Security and privacy
 
-The current prototype has no authentication or authorization and must not be used with real patient data. Phase 2 will establish password hashing, secure sessions, RBAC, object-level authorization, consent checks, CSRF protection, rate limiting, private document storage, audit logging, environment secrets, and secure cookie settings.
+Implemented controls include password hashing, secure session cookies, CSRF tokens for state-changing authenticated requests, login rate limiting, role checks, object-level patient authorization, time-limited consent grants, append-only finalized encounters, private randomized document names, file size/MIME/signature validation, audit events, security headers, and production secret enforcement.
 
-Development and testing must use synthetic data. DPDP Act and ABDM applicability require qualified legal and security review; this project will not claim compliance by implementation alone.
+The application does not claim DPDP Act, ABDM, medical-device, or hospital accreditation compliance. Those claims require qualified legal, clinical, and security review.
 
-Current safeguards include password hashing, session cookies, role checks, object-level patient ownership, consent grants, CSRF headers for authenticated mutations, rate limits, private randomized upload names, MIME/size/signature validation, and audit-friendly timestamps. A production review is still required for encryption at rest, key management, mail delivery, malware scanning, backups, monitoring, and legal compliance.
+Production checklist:
 
-Audit-log persistence is included for the next migration. Application actions should record actor, resource, IP address, metadata, and timestamp; production deployments must protect audit records from ordinary user modification.
-
-The application now adds baseline security headers and captures authenticated API mutations without storing request bodies or passwords. This is not a substitute for a dedicated SIEM, immutable audit storage, or penetration test.
+- use PostgreSQL with TLS and encrypted backups;
+- set APP_ENV=production, a unique SECRET_KEY, and COOKIE_SECURE=1;
+- use encrypted external object storage with malware scanning for documents;
+- configure password-reset mail delivery and key rotation;
+- restrict operators from clinical data unless explicitly authorized;
+- monitor audit logs in immutable storage;
+- test backup restoration, incident response, access revocation, and penetration resistance.

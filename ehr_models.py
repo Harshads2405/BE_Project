@@ -69,10 +69,14 @@ class DoctorProfile(db.Model):
     user_id = db.Column(db.Integer, db.ForeignKey("users.id"), unique=True, nullable=False)
     doctor_id = db.Column(db.String(24), unique=True, nullable=False, index=True)
     full_name = db.Column(db.String(200), nullable=False)
+    mobile = db.Column(db.String(30))
+    profile_photo = db.Column(db.String(255))
     registration_number = db.Column(db.String(100), nullable=False)
     medical_council = db.Column(db.String(200))
     qualification = db.Column(db.String(200))
     specialization = db.Column(db.String(200))
+    years_experience = db.Column(db.Integer)
+    department = db.Column(db.String(150))
     verification_status = db.Column(db.String(20), nullable=False, default="pending")
     user = db.relationship("User", back_populates="doctor_profile")
 
@@ -83,10 +87,15 @@ class Hospital(db.Model):
     hospital_id = db.Column(db.String(24), unique=True, nullable=False, index=True)
     name = db.Column(db.String(255), nullable=False)
     registration_number = db.Column(db.String(100), unique=True, nullable=False)
+    hospital_type = db.Column(db.String(100))
     address = db.Column(db.Text)
     city = db.Column(db.String(100))
     state = db.Column(db.String(100))
+    postal_code = db.Column(db.String(20))
     contact_number = db.Column(db.String(30))
+    email = db.Column(db.String(255))
+    website = db.Column(db.String(255))
+    departments = db.Column(db.JSON)
     verification_status = db.Column(db.String(20), nullable=False, default="pending")
     active = db.Column(db.Boolean, nullable=False, default=True)
     created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
@@ -247,6 +256,7 @@ class PrescriptionItem(db.Model):
     prescription_id = db.Column(db.Integer, db.ForeignKey("prescriptions.id"), nullable=False)
     medicine_name = db.Column(db.String(255), nullable=False)
     generic_name = db.Column(db.String(255))
+    brand_name = db.Column(db.String(255))
     medicine_type = db.Column(db.String(50))
     strength = db.Column(db.String(100))
     dosage = db.Column(db.String(100))
@@ -255,6 +265,12 @@ class PrescriptionItem(db.Model):
     frequency = db.Column(db.String(100))
     duration = db.Column(db.String(100))
     instructions = db.Column(db.Text)
+    timing = db.Column(db.String(100))
+    start_date = db.Column(db.Date)
+    end_date = db.Column(db.Date)
+    total_quantity = db.Column(db.String(100))
+    before_after_food = db.Column(db.String(30))
+    reason_for_prescribing = db.Column(db.Text)
     status = db.Column(db.String(20), nullable=False, default="prescribed")
 
 
@@ -306,6 +322,7 @@ class DischargeSummary(db.Model):
     id = db.Column(db.Integer, primary_key=True)
     admission_id = db.Column(db.Integer, db.ForeignKey("hospital_admissions.id"), nullable=False, unique=True)
     discharged_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
+    follow_up_date = db.Column(db.Date)
     final_diagnosis = db.Column(db.Text)
     summary = db.Column(db.Text, nullable=False)
     treatment_provided = db.Column(db.Text)
@@ -314,6 +331,20 @@ class DischargeSummary(db.Model):
     dietary_instructions = db.Column(db.Text)
     activity_restrictions = db.Column(db.Text)
     follow_up_instructions = db.Column(db.Text)
+
+
+class FollowUpAppointment(db.Model):
+    __tablename__ = "follow_up_appointments"
+    id = db.Column(db.Integer, primary_key=True)
+    patient_id = db.Column(db.Integer, db.ForeignKey("patient_profiles.id"), nullable=False, index=True)
+    doctor_id = db.Column(db.Integer, db.ForeignKey("doctor_profiles.id"), nullable=False)
+    hospital_id = db.Column(db.Integer, db.ForeignKey("hospitals.id"), nullable=False)
+    encounter_id = db.Column(db.Integer, db.ForeignKey("medical_encounters.id"), nullable=True)
+    scheduled_at = db.Column(db.DateTime, nullable=False)
+    reason = db.Column(db.Text)
+    status = db.Column(db.String(20), nullable=False, default="scheduled")
+    notes = db.Column(db.Text)
+    created_at = db.Column(db.DateTime, default=datetime.utcnow, nullable=False)
 
 
 class AIAssessment(db.Model):
