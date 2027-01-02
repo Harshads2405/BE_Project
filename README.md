@@ -30,3 +30,13 @@ python main.py
 ```
 
 Open `http://127.0.0.1:5000`. The EHR APIs use synthetic development data and are not a substitute for clinical care. Do not upload real patient data to a local development instance.
+
+## Model audit and evaluation
+
+The reproducible development pipeline removes exact duplicate cases, trains a calibrated linear SVM, evaluates top-1/top-3 performance and calibration, and writes the artifact plus reports to `models/`:
+
+```powershell
+.\.venv\Scripts\python.exe -m ml.train_symptom_model
+```
+
+The generated reports are engineering baselines only. The bundled dataset is synthetic and must be replaced or supplemented with clinician-labelled, de-identified cases before clinical use. The model can abstain and ask follow-up questions when evidence is weak; it must not be treated as a diagnosis.

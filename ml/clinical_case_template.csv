@@ -1,0 +1,1 @@
+case_id,age,sex,symptoms,symptom_duration,symptom_severity,negative_symptoms,vital_signs,medical_history,medications,final_clinician_label,emergency_flag,reviewer_id

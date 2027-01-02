@@ -1,0 +1,11 @@
+{
+  "source": "D:\\Pro\\BE_Project\\datasets\\Training.csv",
+  "source_sha256": "7750ec5bb5c7d9b27226ba1180b0557165a2f735b9b7f814e9fb5ef00282ee7a",
+  "rows_before_deduplication": 4920,
+  "rows_after_deduplication": 304,
+  "duplicate_rows_removed": 4616,
+  "classes": 41,
+  "feature_count": 132,
+  "average_symptoms_per_case": 7.6480263157894735,
+  "minimum_symptoms_per_case": 3
+}

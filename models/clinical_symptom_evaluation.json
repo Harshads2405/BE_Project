@@ -1,0 +1,25 @@
+{
+  "model_version": "calibrated-linear-svc-v1",
+  "top1_accuracy": 1.0,
+  "top3_recall": 1.0,
+  "macro_f1": 1.0,
+  "macro_recall": 1.0,
+  "multiclass_brier_score": 0.21790383842858257,
+  "expected_calibration_error": 0.4473847327993213,
+  "log_loss": 0.6139587503744668,
+  "test_rows": 76,
+  "three_fold_cross_validation": {
+    "top1_accuracy": {
+      "mean": 1.0,
+      "std": 0.0
+    },
+    "top3_recall": {
+      "mean": 1.0,
+      "std": 0.0
+    },
+    "macro_f1": {
+      "mean": 1.0,
+      "std": 0.0
+    }
+  }
+}

@@ -102,6 +102,16 @@
         {% if emergency_message %}
         <p class="alert alert-danger"><strong>{{ emergency_message }}</strong></p>
         {% endif %}
+        {% if next_questions %}
+        <div class="alert alert-info">
+            <strong>More information may improve the result:</strong>
+            <ul>
+                {% for question in next_questions %}
+                <li>Do you also have {{ question }}?</li>
+                {% endfor %}
+            </ul>
+        </div>
+        {% endif %}
         <br>
 
         <button type="submit" class="btn btn-danger btn-lg" style="width: 100%; padding: 14px; margin-bottom: 5px;">Predict</button>
