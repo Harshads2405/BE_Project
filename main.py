@@ -203,6 +203,14 @@ def get_possible_diseases(patient_symptoms, limit=3):
     ]
 
 
+def render_home(**context):
+    """Render the assessment page with consistent guided-input context."""
+    context.setdefault('symptom_options', sorted(symptoms_dict))
+    context.setdefault('emergency_options', sorted(EMERGENCY_SYMPTOMS))
+    context.setdefault('selected_symptoms', [])
+    return render_template('index.html', **context)
+
+
 
 
 # creating routes========================================
@@ -210,7 +218,7 @@ def get_possible_diseases(patient_symptoms, limit=3):
 
 @app.route("/")
 def index():
-    return render_template("index.html", symptom_options=sorted(symptoms_dict))
+    return render_home()
 
 
 @app.get('/healthz')
@@ -232,8 +240,7 @@ def home():
         print(symptoms)
         if not symptoms or symptoms.strip().lower() == "symptoms":
             message = "Please either write symptoms or you have written misspelled symptoms"
-            return render_template('index.html', message=message,
-                                   symptom_options=sorted(symptoms_dict))
+            return render_home(message=message)
         else:
 
             # Split the user's input into a list of symptoms (assuming they are comma-separated)
@@ -247,34 +254,30 @@ def home():
                                 if symptom not in symptoms_dict]
             if not user_symptoms:
                 message = "Please enter at least one symptom."
-                return render_template('index.html', message=message,
-                                       symptom_options=sorted(symptoms_dict))
+                return render_home(message=message, selected_symptoms=user_symptoms)
             if unknown_symptoms:
                 message = "Unknown symptom(s): " + ", ".join(unknown_symptoms)
-                return render_template('index.html', message=message,
-                                       symptom_options=sorted(symptoms_dict))
+                return render_home(message=message, selected_symptoms=user_symptoms)
 
             emergency = get_emergency_symptoms(user_symptoms)
             if emergency:
                 message = ("Emergency warning: symptoms such as " +
                            ", ".join(emergency) +
                            " can require urgent medical attention. Call local emergency services or seek urgent care now.")
-                return render_template('index.html', emergency_message=message,
-                                       symptom_options=sorted(symptoms_dict))
+                return render_home(emergency_message=message, selected_symptoms=user_symptoms)
             if len(set(user_symptoms)) < MIN_SYMPTOMS:
                 message = ("More information is needed. Please select at least "
                            f"{MIN_SYMPTOMS} symptoms; one symptom is not enough for a reliable result.")
-                return render_template('index.html', message=message,
-                                       symptom_options=sorted(symptoms_dict))
+                return render_home(message=message, selected_symptoms=user_symptoms)
 
             possible_diseases = get_possible_diseases(user_symptoms)
             if possible_diseases[0]['needs_more_information']:
                 message = ("The model is uncertain and will not force a diagnosis. "
                            "Please answer more questions or consult a qualified clinician.")
-                return render_template('index.html', message=message,
-                                       possible_diseases=possible_diseases,
-                                       next_questions=possible_diseases[0]['next_questions'],
-                                       symptom_options=sorted(symptoms_dict))
+                return render_home(message=message, possible_diseases=possible_diseases,
+                                   next_questions=possible_diseases[0]['next_questions'],
+                                   selected_symptoms=user_symptoms,
+                                   uncertainty=possible_diseases[0]['uncertainty'])
             predicted_disease = possible_diseases[0]['disease']
             dis_des, precautions, medications, rec_diet, workout = helper(predicted_disease)
 
@@ -282,13 +285,14 @@ def home():
             for i in precautions[0]:
                 my_precautions.append(i)
 
-            return render_template('index.html', predicted_disease=predicted_disease,
+            return render_home(predicted_disease=predicted_disease,
                                    possible_diseases=possible_diseases, dis_des=dis_des,
                                    my_precautions=my_precautions, medications=medications, my_diet=rec_diet,
                                    workout=workout,
-                                   uncertainty=possible_diseases[0]['uncertainty'])
+                                   uncertainty=possible_diseases[0]['uncertainty'],
+                                   selected_symptoms=user_symptoms)
     
-    return render_template('index.html', symptom_options=sorted(symptoms_dict))
+    return render_home()
 
 
 @app.route('/dashboard/patient')

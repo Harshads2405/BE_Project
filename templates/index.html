@@ -1,292 +1,209 @@
 <!doctype html>
 <html lang="en">
-  <head>
+<head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Health Care Center</title>
-    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.1/dist/css/bootstrap.min.css" rel="stylesheet" integrity="sha384-4bw+/aepP/YC94hEpVNVgiZdgIC5+VKNBQNGCHeKRQN+PtmoHDEXuppvnDJzQIu9" crossorigin="anonymous">
-  </head>
-
-  <style>
-
-        .logo {
-            width: 50px;
-            height: 50px;
-            color: black;
-            margin-top: 0;
-            margin-left: 2px;
-        }
-
-        .myimg {
-            width: 50px;
-            height: 50px;
-            border: 2px solid black;
-            border-radius: 25px;
-        }
-
-
-
-
+    <meta name="description" content="Guided symptom assessment for health education and clinician discussion.">
+    <title>Health Care Center | Symptom Assessment</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.1/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>
+        :root { --ink: #182230; --muted: #667085; --brand: #0b6e69; --brand-dark: #07534f; --surface: #f4f8f8; }
+        body { background: var(--surface); color: var(--ink); }
+        .navbar { background: #12202b !important; }
+        .logo { width: 48px; height: 48px; margin-right: 8px; }
+        .myimg { width: 48px; height: 48px; border: 2px solid #fff; border-radius: 50%; object-fit: cover; }
+        .hero { padding: 42px 0 26px; }
+        .hero h1 { font-weight: 800; letter-spacing: -0.03em; }
+        .hero p { max-width: 700px; margin: 12px auto 0; color: var(--muted); }
+        .assessment-card { background: #fff; border: 1px solid #dce7e7; border-radius: 20px; box-shadow: 0 12px 35px rgba(19, 55, 62, .08); }
+        .step-label { color: var(--brand-dark); font-size: .82rem; font-weight: 800; letter-spacing: .08em; text-transform: uppercase; }
+        .selection-summary { min-height: 44px; border: 1px dashed #b9cece; border-radius: 12px; padding: 8px 10px; background: #fbfefe; }
+        .symptom-chip { display: inline-flex; align-items: center; gap: 5px; background: #dff4f0; color: #07534f; border-radius: 999px; padding: 6px 10px; margin: 3px; font-size: .88rem; }
+        .symptom-chip button { border: 0; background: transparent; color: inherit; font-weight: 800; padding: 0; line-height: 1; }
+        .symptom-picker { max-height: 285px; overflow-y: auto; border: 1px solid #dce7e7; border-radius: 14px; padding: 12px; background: #fbfefe; }
+        .symptom-option { display: block; border: 1px solid #e4eeee; border-radius: 10px; padding: 8px 10px; margin-bottom: 8px; cursor: pointer; background: white; }
+        .symptom-option:hover, .symptom-option:has(input:checked) { border-color: var(--brand); background: #effaf8; }
+        .symptom-option input { accent-color: var(--brand); margin-right: 7px; }
+        .emergency-banner { border-left: 6px solid #b42318; }
+        .result-card { border: 1px solid #dce7e7; border-radius: 16px; background: #fff; height: 100%; }
+        .result-card.top { border-color: #0b6e69; box-shadow: 0 6px 20px rgba(11, 110, 105, .12); }
+        .result-card .progress { height: 9px; background: #e8eeee; }
+        .result-card .progress-bar { background: var(--brand); }
+        .notice { border-radius: 14px; }
+        .disclaimer { color: #667085; font-size: .9rem; }
+        .btn-brand { background: var(--brand); border-color: var(--brand); color: #fff; }
+        .btn-brand:hover { background: var(--brand-dark); border-color: var(--brand-dark); color: #fff; }
+        .empty-selection { color: #667085; font-size: .9rem; }
+        @media (max-width: 576px) { .hero { padding-top: 28px; } .symptom-picker { max-height: 230px; } }
     </style>
 </head>
 <body>
-    <!-- Navbar -->
-    <nav class="navbar navbar-expand-lg navbar-dark bg-dark">
-        <div class="container-fluid">
-            <!-- Logo at the top-left corner -->
-            <div class="logo">
-                <img class="myimg" src="{{ url_for('static', filename='img.png') }}" alt="">
-            </div>
-
-            <a class="navbar-brand" href="#">Health Center</a>
-            <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarSupportedContent" aria-controls="navbarSupportedContent" aria-expanded="false" aria-label="Toggle navigation">
-                <span class="navbar-toggler-icon"></span>
-            </button>
-            <div class="collapse navbar-collapse" id="navbarSupportedContent">
-                <ul class="navbar-nav me-auto mb-2 mb-lg-0">
-                    <li class="nav-item">
-                        <a class="nav-link active" aria-current="page" href="#">Home</a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link" href="/about">About</a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link" href="/contact">Contact</a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link" href="/developer">Developer</a>
-                    </li>
-                    <li class="nav-item">
-                        <a class="nav-link" href="/blog">Blog</a>
-                    </li>
-                </ul>
-                <form class="d-flex" role="search">
-                    <input class="form-control me-2" type="search" placeholder="Search" aria-label="Search">
-                    <button class="btn btn-outline-success" type="submit">Search</button>
-                </form>
-            </div>
-        </div>
-    </nav>
-
-
-
-
-<!-- main form of page -->
-<h1 class="mt-4 my-4 text-center text-green">Health Care Center</h1>
-<div class="container my-4 mt-4" style="background: black; color: white; border-radius: 15px; padding: 40px;">
-    <form action="/predict" method="post">
-        <div class="form-group">
-            <label for="symptoms">Select Symptoms:</label>
-            <input type="text" class="form-control" id="symptoms" name="symptoms"
-                   list="symptom-options" placeholder="Choose symptoms separated by commas">
-            <datalist id="symptom-options">
-                {% for symptom in symptom_options %}
-                <option value="{{ symptom }}">
-                {% endfor %}
-            </datalist>
-            <small>Select at least two symptoms. Use the exact suggestions shown.</small>
-
-        </div>
-        <br>
-        <button type="button" id="startSpeechRecognition" class="btn btn-primary" style="margin-left:3px;border:1px solid white; border-radius:20px;">
-            Start Speech Recognition
-        </button>
-        <br>
-
-        <!-- Display the transcribed text here -->
-        <div name="mysysms" id="transcription"></div>
-
-        {% if message %}
-        <p class="alert alert-warning">{{ message }}</p>
-        {% endif %}
-        {% if emergency_message %}
-        <p class="alert alert-danger"><strong>{{ emergency_message }}</strong></p>
-        {% endif %}
-        {% if next_questions %}
-        <div class="alert alert-info">
-            <strong>More information may improve the result:</strong>
-            <ul>
-                {% for question in next_questions %}
-                <li>Do you also have {{ question }}?</li>
-                {% endfor %}
+<nav class="navbar navbar-expand-lg navbar-dark">
+    <div class="container">
+        <a class="navbar-brand d-flex align-items-center fw-semibold" href="{{ url_for('index') }}">
+            <span class="logo"><img class="myimg" src="{{ url_for('static', filename='img.png') }}" alt="Health Center logo"></span>
+            Health Center
+        </a>
+        <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#navbarSupportedContent" aria-label="Toggle navigation"><span class="navbar-toggler-icon"></span></button>
+        <div class="collapse navbar-collapse" id="navbarSupportedContent">
+            <ul class="navbar-nav me-auto mb-2 mb-lg-0">
+                <li class="nav-item"><a class="nav-link active" href="{{ url_for('index') }}">Home</a></li>
+                <li class="nav-item"><a class="nav-link" href="/about">About</a></li>
+                <li class="nav-item"><a class="nav-link" href="/contact">Contact</a></li>
+                <li class="nav-item"><a class="nav-link" href="/developer">Developer</a></li>
+                <li class="nav-item"><a class="nav-link" href="/blog">Blog</a></li>
             </ul>
         </div>
+    </div>
+</nav>
+
+<main class="container pb-5">
+    <section class="hero text-center">
+        <span class="badge rounded-pill text-bg-success">Guided health assessment</span>
+        <h1 class="display-5 mt-3">Understand your symptoms</h1>
+        <p>Select the symptoms that apply. The system shows several possible matches and tells you when more information is needed. It does not diagnose or prescribe.</p>
+    </section>
+
+    {% if emergency_message %}
+    <div class="alert alert-danger emergency-banner notice" role="alert">
+        <h2 class="h5 mb-2">Seek urgent medical care</h2>
+        <p class="mb-0">{{ emergency_message }}</p>
+    </div>
+    {% endif %}
+    {% if message %}
+    <div class="alert alert-warning notice" role="alert">{{ message }}</div>
+    {% endif %}
+
+    <section class="assessment-card p-3 p-md-4 mb-4" aria-labelledby="assessment-title">
+        <div class="d-flex flex-wrap justify-content-between gap-2 mb-3">
+            <div>
+                <div class="step-label">Step 1 of 2</div>
+                <h2 id="assessment-title" class="h4 mb-1">Choose your symptoms</h2>
+                <p class="text-secondary mb-0">Choose at least two. You can select more than one.</p>
+            </div>
+            <div class="text-end"><span id="selectionCount" class="badge text-bg-light border">0 selected</span></div>
+        </div>
+
+        <form action="/predict" method="post" id="assessmentForm">
+            <input type="hidden" id="symptoms" name="symptoms" value="">
+            <label class="form-label fw-semibold" for="symptomSearch">Find a symptom</label>
+            <input class="form-control form-control-lg mb-3" id="symptomSearch" type="search" placeholder="Search symptoms, for example headache" autocomplete="off">
+
+            <div id="symptomPicker" class="symptom-picker row" aria-label="Available symptoms">
+                {% for symptom in symptom_options %}
+                <div class="symptom-item col-12 col-md-6 col-lg-4" data-symptom-item data-label="{{ symptom|replace('_', ' ')|lower }}">
+                    <label class="symptom-option">
+                        <input type="checkbox" value="{{ symptom }}" data-symptom-checkbox>
+                        {{ symptom|replace('_', ' ')|title }}
+                    </label>
+                </div>
+                {% endfor %}
+            </div>
+
+            <div class="mt-3">
+                <div class="small fw-semibold mb-1">Selected symptoms</div>
+                <div id="selectionSummary" class="selection-summary" aria-live="polite"><span class="empty-selection">No symptoms selected yet.</span></div>
+            </div>
+
+            <div class="d-flex flex-wrap gap-2 mt-3">
+                <button type="button" id="startSpeechRecognition" class="btn btn-outline-primary">Use voice input</button>
+                <button type="button" id="clearSymptoms" class="btn btn-outline-secondary">Clear selection</button>
+            </div>
+            <div id="transcription" class="small text-secondary mt-2" aria-live="polite"></div>
+
+            <div class="alert alert-info notice mt-4 mb-3">
+                <strong>Safety first:</strong> sudden one-sided weakness, slurred speech, chest pain, severe breathing difficulty, or loss of consciousness may be emergencies. Do not wait for an AI result—seek urgent care.
+            </div>
+            <button type="submit" class="btn btn-brand btn-lg w-100" id="predictButton">Continue to assessment</button>
+            <p class="disclaimer mt-3 mb-0">This tool is for education and clinician discussion only. It is not a medical diagnosis, treatment plan, or substitute for a qualified healthcare professional.</p>
+        </form>
+    </section>
+
+    {% if next_questions %}
+    <div class="alert alert-info notice" role="alert">
+        <h2 class="h5">More information is needed</h2>
+        <p>The model is intentionally not forcing a single diagnosis. Consider whether any of these also apply:</p>
+        <ul class="mb-0">{% for question in next_questions %}<li>{{ question|capitalize }}</li>{% endfor %}</ul>
+    </div>
+    {% endif %}
+
+    {% if possible_diseases %}
+    <section aria-labelledby="results-title" class="mt-4">
+        <div class="d-flex justify-content-between align-items-end flex-wrap gap-2 mb-3">
+            <div><div class="step-label">Step 2 of 2</div><h2 id="results-title" class="h3 mb-0">Possible matches</h2></div>
+            {% if uncertainty %}<span class="badge {% if uncertainty == 'high' %}text-bg-warning{% else %}text-bg-success{% endif %}">Uncertainty: {{ uncertainty }}</span>{% endif %}
+        </div>
+        {% if possible_diseases[0].needs_more_information %}
+        <div class="alert alert-warning notice">These are low-confidence model matches. Please provide more information or speak with a qualified clinician.</div>
+        {% else %}
+        <div class="alert alert-success notice">The system found several possible matches. The percentages are model scores, not medical probabilities or diagnoses.</div>
         {% endif %}
-        <br>
-
-        <button type="submit" class="btn btn-danger btn-lg" style="width: 100%; padding: 14px; margin-bottom: 5px;">Predict</button>
-    </form>
-</div>
-
-
-
-
-
-
-
-
-{% if predicted_disease %}
-
-<!-- Results -->
-<h1 class="text-center my-4 mt-4">Our AI System Results</h1>
-<div class="container">
-
-    <div class="result-container">
-        <!-- Buttons to toggle display -->
-        <button class="toggle-button" data-bs-toggle="modal" data-bs-target="#diseaseModal" style="padding:4px;  margin: 5px 40px 5px 0; font-size:20px;font-weight:bold; width:140px; border-radius:5px; background:#F39334;color:black;">Possible matches</button>
-        <button class="toggle-button" data-bs-toggle="modal" data-bs-target="#descriptionModal" style="padding:4px; margin: 5px 40px 5px 0; font-size:20px;font-weight:bold; width:140px; border-radius:5px; background:#268AF3 ;color:black;">Description</button>
-        <button class="toggle-button" data-bs-toggle="modal" data-bs-target="#precautionModal" style="padding:4px; margin: 5px 40px 5px 0; font-size:20px;font-weight:bold; width:140px; border-radius:5px; background:#F371F9 ;color:black;">Precaution</button>
-        <button class="toggle-button" data-bs-toggle="modal" data-bs-target="#medicationsModal" style="padding:4px; margin: 5px 40px 5px 0; font-size:20px;font-weight:bold; width:140px;border-radius:5px; background:#F8576F ;color:black;">Medications</button>
-        <button class="toggle-button" data-bs-toggle="modal" data-bs-target="#workoutsModal" style="padding:4px; margin: 5px 40px 5px 0; font-size:20px;font-weight:bold; width:140px; border-radius:5px; background:#99F741 ;color:black;">Workouts</button>
-        <button class="toggle-button" data-bs-toggle="modal" data-bs-target="#dietsModal" style="padding:4px; margin: 5px 40px 5px 0; font-size:20px;font-weight:bold; width:140px; border-radius:5px; background:#E5E23D;color:black;">Diets</button>
-    </div>
-</div>
-
-{% endif %}
-
-<!-- Disease Modal -->
-    <div class="modal fade" id="diseaseModal" tabindex="-1" aria-labelledby="diseaseModalLabel" aria-hidden="true">
-        <div class="modal-dialog">
-            <div class="modal-content">
-                <div class="modal-header" style="background-color: #020606; color:white;"> <!-- Set header background color inline -->
-                    <h5 class="modal-title" id="diseaseModalLabel">Predicted Disease</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body" style="background-color: #modal-body-color;"> <!-- Set modal body background color inline -->
-                    <p><strong>These are model-generated possibilities, not a diagnosis.</strong></p>
-                    <ol>
-                    {% for item in possible_diseases %}
-                        <li>{{ item.disease }} <small>(model score: {{ item.score }})</small></li>
-                    {% endfor %}
-                    </ol>
-                    <p>Consult a qualified healthcare professional for medical advice.</p>
-                </div>
+        <div class="row g-3">
+            {% for item in possible_diseases %}
+            <div class="col-12 col-md-4">
+                <article class="result-card {% if loop.first %}top{% endif %} p-3">
+                    <div class="d-flex justify-content-between gap-2"><span class="badge text-bg-light border">{{ loop.index }}</span><span class="text-secondary small">{{ (item.probability * 100)|round(1) }}% score</span></div>
+                    <h3 class="h5 mt-3">{{ item.disease|trim }}</h3>
+                    <div class="progress" role="progressbar" aria-label="Model score" aria-valuenow="{{ (item.probability * 100)|round(1) }}" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar" style="width: {{ (item.probability * 100)|round(1) }}%"></div></div>
+                    <p class="small text-secondary mt-2 mb-0">Not a confirmed diagnosis. Similar symptoms can have many causes.</p>
+                </article>
             </div>
+            {% endfor %}
         </div>
-    </div>
+        <div class="alert alert-light border notice mt-3">Medication, diet, and exercise advice is intentionally not presented as personalized care until reviewed and approved by a qualified clinician.</div>
+    </section>
+    {% endif %}
+</main>
 
+<script>
+(() => {
+    const hiddenInput = document.getElementById('symptoms');
+    const checkboxes = [...document.querySelectorAll('[data-symptom-checkbox]')];
+    const summary = document.getElementById('selectionSummary');
+    const count = document.getElementById('selectionCount');
+    const search = document.getElementById('symptomSearch');
+    const form = document.getElementById('assessmentForm');
+    const selectedFromServer = {{ selected_symptoms|default([], true)|tojson }};
+    const emergencySymptoms = new Set({{ emergency_options|default([], true)|tojson }});
 
-    <!-- Description Modal -->
-    <div class="modal fade" id="descriptionModal" tabindex="-1" aria-labelledby="descriptionModalLabel" aria-hidden="true">
-        <div class="modal-dialog">
-            <div class="modal-content">
-                <div class="modal-header" style="background-color: #020606; color:white;">
-                    <h5 class="modal-title" id="descriptionModalLabel">Description</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body">
-                    <p>{{ dis_des }}</p>
-                </div>
-            </div>
-        </div>
-    </div>
-
-<!-- Precaution Modal -->
-    <div class="modal fade" id="precautionModal" tabindex="-1" aria-labelledby="precautionModalLabel" aria-hidden="true">
-        <div class="modal-dialog">
-            <div class="modal-content">
-                <div class="modal-header" style="background-color: #020606; color:white;">
-                    <h5 class="modal-title" id="precautionModalLabel">Precaution</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body">
-                    <ul>
-                        {% for i in my_precautions %}
-                            <li>{{ i }}</li>
-                        {% endfor %}
-                    </ul>
-                </div>
-            </div>
-        </div>
-    </div>
-
-
-
-
-    <!-- Medications Modal -->
-    <div class="modal fade" id="medicationsModal" tabindex="-1" aria-labelledby="medicationsModalLabel" aria-hidden="true">
-        <div class="modal-dialog">
-            <div class="modal-content">
-                <div class="modal-header" style="background-color: #020606; color:white;">
-                    <h5 class="modal-title" id="medicationsModalLabel">Medications</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body">
-                    <ul>
-                        {% for i in medications %}
-                            <li>{{ i }}</li>
-                        {% endfor %}
-                    </ul>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- Workouts Modal -->
-    <div class="modal fade" id="workoutsModal" tabindex="-1" aria-labelledby="workoutsModalLabel" aria-hidden="true">
-        <div class="modal-dialog" >
-            <div class="modal-content">
-                <div class="modal-header" style="background-color: #020606; color:white;">
-                    <h5 class="modal-title" id="workoutsModalLabel">Workouts</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body">
-                    <ul>
-                        {% for i in workout %}
-                            <li>{{ i }}</li>
-                        {% endfor %}
-                    </ul>
-                </div>
-            </div>
-        </div>
-    </div>
-
-    <!-- Diets Modal -->
-    <div class="modal fade" id="dietsModal" tabindex="-1" aria-labelledby="dietsModalLabel" aria-hidden="true">
-        <div class="modal-dialog">
-            <div class="modal-content">
-                <div class="modal-header" style="background-color: #020606; color:white;">
-                    <h5 class="modal-title" id="dietsModalLabel">Diets</h5>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
-                </div>
-                <div class="modal-body">
-                    <ul>
-                        {% for i in my_diet %}
-                            <li>{{ i }}</li>
-                        {% endfor %}
-                    </ul>
-                </div>
-            </div>
-        </div>
-    </div>
-
-
-
-        <script>
-    const startSpeechRecognitionButton = document.getElementById('startSpeechRecognition');
-    const transcriptionDiv = document.getElementById('transcription');
-
-    startSpeechRecognitionButton.addEventListener('click', startSpeechRecognition);
-
-    function startSpeechRecognition() {
-        const recognition = new webkitSpeechRecognition(); // Use webkitSpeechRecognition for compatibility
-
-        recognition.lang = 'en-US'; // Set the language for recognition
-
-        recognition.onresult = function (event) {
-            const result = event.results[0][0].transcript;
-            transcriptionDiv.textContent = result;
-        };
-
-        recognition.onend = function () {
-            console.log('Speech recognition ended.');
-        };
-
-        recognition.start();
+    function labelFor(value) { return value.replaceAll('_', ' ').replace(/\b\w/g, c => c.toUpperCase()); }
+    function selected() { return checkboxes.filter(box => box.checked).map(box => box.value); }
+    function update() {
+        const values = selected();
+        hiddenInput.value = values.join(',');
+        count.textContent = `${values.length} selected`;
+        summary.innerHTML = values.length ? values.map(value => `<span class="symptom-chip">${labelFor(value)}<button type="button" data-remove="${value}" aria-label="Remove ${labelFor(value)}">×</button></span>`).join('') : '<span class="empty-selection">No symptoms selected yet.</span>';
+        summary.querySelectorAll('[data-remove]').forEach(button => button.addEventListener('click', () => {
+            const box = checkboxes.find(item => item.value === button.dataset.remove); if (box) box.checked = false; update();
+        }));
+        const emergency = values.filter(value => emergencySymptoms.has(value));
+        let warning = document.getElementById('clientEmergencyWarning');
+        if (emergency.length) {
+            if (!warning) { warning = document.createElement('div'); warning.id = 'clientEmergencyWarning'; warning.className = 'alert alert-danger notice mt-3'; form.insertBefore(warning, document.getElementById('predictButton')); }
+            warning.innerHTML = `<strong>Urgent symptom selected:</strong> ${emergency.map(labelFor).join(', ')}. Seek urgent medical care now instead of waiting for an AI result.`;
+        } else if (warning) warning.remove();
     }
+    checkboxes.forEach(box => box.addEventListener('change', update));
+    selectedFromServer.forEach(value => { const box = checkboxes.find(item => item.value === value); if (box) box.checked = true; });
+    update();
+    search.addEventListener('input', () => { const query = search.value.trim().toLowerCase(); document.querySelectorAll('[data-symptom-item]').forEach(item => { item.classList.toggle('d-none', query && !item.dataset.label.includes(query)); }); });
+    document.getElementById('clearSymptoms').addEventListener('click', () => { checkboxes.forEach(box => box.checked = false); search.value = ''; document.querySelectorAll('[data-symptom-item]').forEach(item => item.classList.remove('d-none')); update(); });
+    form.addEventListener('submit', event => { if (selected().length < 2) { event.preventDefault(); alert('Please select at least two symptoms before continuing.'); } });
+    const speechButton = document.getElementById('startSpeechRecognition');
+    speechButton.addEventListener('click', () => {
+        const Recognition = window.SpeechRecognition || window.webkitSpeechRecognition;
+        if (!Recognition) { document.getElementById('transcription').textContent = 'Voice input is not supported in this browser.'; return; }
+        const recognition = new Recognition(); recognition.lang = 'en-US'; recognition.interimResults = false;
+        recognition.onstart = () => document.getElementById('transcription').textContent = 'Listening… say symptoms such as headache and nausea.';
+        recognition.onresult = event => {
+            const transcript = event.results[0][0].transcript.toLowerCase(); document.getElementById('transcription').textContent = `Heard: ${transcript}`;
+            checkboxes.forEach(box => { if (transcript.includes(box.value.replaceAll('_', ' '))) box.checked = true; }); update();
+        };
+        recognition.onerror = () => document.getElementById('transcription').textContent = 'Voice input could not be used. Please select symptoms manually.';
+        recognition.start();
+    });
+})();
 </script>
-
-    <script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.1/dist/js/bootstrap.bundle.min.js" integrity="sha384-HwwvtgBNo3bZJJLYd8oVXjrBZt8cqVSpeBNS5n7C8IVInixGAoxmnlMuBnhbgrkm" crossorigin="anonymous"></script>
+<script src="https://cdn.jsdelivr.net/npm/bootstrap@5.3.1/dist/js/bootstrap.bundle.min.js"></script>
 </body>
-
 </html>
