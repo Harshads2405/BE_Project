@@ -1,13 +1,47 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Patient Dashboard</title>
-<link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.1/dist/css/bootstrap.min.css" rel="stylesheet"></head>
-<body class="bg-light"><main class="container py-4"><h1>Patient Dashboard</h1><p class="text-muted">Your health record overview</p><a class="btn btn-outline-primary mb-3" href="/dashboard/patient/history">View complete medical history</a>
-<div id="status" class="alert alert-info">Loading...</div><div id="cards" class="row g-3"></div><h2 class="mt-4">Recent consultations</h2><div id="visits" class="list-group"></div></main>
+<html lang="en">
+<head>
+    <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+    <title>Patient Dashboard | Health Center</title>
+    <link href="https://cdn.jsdelivr.net/npm/bootstrap@5.3.1/dist/css/bootstrap.min.css" rel="stylesheet">
+    <style>body{background:#f4f8f8}.card{border:0;border-radius:16px;box-shadow:0 8px 24px rgba(19,55,62,.07)}.brand{color:#07534f}</style>
+</head>
+<body>
+<main class="container py-4">
+    <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
+        <div><a href="/" class="text-decoration-none">← Health Center</a><h1 class="brand mt-2">Patient Dashboard</h1><p class="text-muted">Your saved health records and symptom assessments</p></div>
+        <a class="btn btn-outline-primary" href="/dashboard/patient/history">Medical encounter history</a>
+    </div>
+    <div id="status" class="alert alert-info">Loading your record…</div>
+    <div id="cards" class="row g-3"></div>
+
+    <section class="card p-3 mt-4">
+        <div class="d-flex justify-content-between align-items-center"><h2 class="h4 mb-0">Saved AI symptom assessments</h2><a href="/" class="btn btn-sm btn-success">New assessment</a></div>
+        <p class="text-secondary small mt-2">These records are decision-support notes, not confirmed diagnoses.</p>
+        <div id="assessments" class="list-group"></div>
+    </section>
+
+    <section class="card p-3 mt-4">
+        <h2 class="h4">Recent consultations</h2>
+        <div id="visits" class="list-group"></div>
+    </section>
+</main>
 <script>
-fetch('/api/auth/patient/dashboard').then(async r=>{if(!r.ok)throw new Error(await r.text());return r.json()}).then(d=>{
- document.getElementById('status').remove();
- const cards=[['Total visits',d.total_visits],['Active prescriptions',d.active_prescriptions],['Allergies',d.known_allergies],['Reports',d.reports]];
- document.getElementById('cards').innerHTML=cards.map(x=>`<div class="col-6 col-lg-3"><div class="card p-3"><small>${x[0]}</small><h2>${x[1]}</h2></div></div>`).join('');
- document.getElementById('visits').innerHTML=d.recent_consultations.length?d.recent_consultations.map(v=>`<div class="list-group-item">${v.type} — ${new Date(v.date).toLocaleString()} <span class="badge bg-secondary">${v.status}</span></div>`).join(''):'<div class="alert alert-secondary">No consultations recorded.</div>';
-}).catch(e=>document.getElementById('status').className='alert alert-danger',document.getElementById('status').textContent='Unable to load dashboard.');
-</script></body></html>
+const esc = value => String(value ?? '').replace(/[&<>'"]/g, char => ({'&':'&amp;','<':'&lt;','>':'&gt;',"'":'&#39;','"':'&quot;'}[char]));
+Promise.all([fetch('/api/auth/patient/dashboard'), fetch('/api/ai/assessments')]).then(async responses => {
+    const dashboardResponse = responses[0], assessmentsResponse = responses[1];
+    if (!dashboardResponse.ok || !assessmentsResponse.ok) throw new Error('Unable to load your record');
+    return Promise.all([dashboardResponse.json(), assessmentsResponse.json()]);
+}).then(([dashboard, assessmentData]) => {
+    document.getElementById('status').remove();
+    const cards=[['Total visits',dashboard.total_visits],['Active prescriptions',dashboard.active_prescriptions],['Allergies',dashboard.known_allergies],['Reports',dashboard.reports],['Saved assessments',assessmentData.assessments.length]];
+    document.getElementById('cards').innerHTML=cards.map(x=>`<div class="col-6 col-lg-3"><div class="card p-3"><small>${esc(x[0])}</small><h2>${esc(x[1])}</h2></div></div>`).join('');
+    document.getElementById('visits').innerHTML=dashboard.recent_consultations.length?dashboard.recent_consultations.map(v=>`<div class="list-group-item">${esc(v.type)} — ${esc(new Date(v.date).toLocaleString())} <span class="badge bg-secondary">${esc(v.status)}</span></div>`).join(''):'<div class="alert alert-secondary mb-0">No consultations recorded.</div>';
+    document.getElementById('assessments').innerHTML=assessmentData.assessments.length?assessmentData.assessments.map(item=>{
+        const conditions=(item.possible_conditions||[]).map(condition=>esc(condition.disease)).join(', ') || 'Urgent guidance recorded';
+        return `<details class="list-group-item"><summary><strong>${esc(new Date(item.created_at).toLocaleString())}</strong> — ${esc((item.symptoms||[]).join(', '))} <span class="badge bg-light text-dark border">${esc(item.review_status)}</span></summary><div class="pt-2"><p class="mb-1"><strong>Possible matches:</strong> ${conditions}</p><small class="text-secondary">Model: ${esc(item.model_version)}. This is not a diagnosis.</small></div></details>`;
+    }).join(''):'<div class="alert alert-secondary mb-0">No saved AI assessments yet. Complete an assessment from the home page while signed in.</div>';
+}).catch(error=>{const status=document.getElementById('status');status.className='alert alert-danger';status.textContent=error.message;});
+</script>
+</body>
+</html>

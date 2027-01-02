@@ -88,3 +88,19 @@ def test_ai_assessment_rejects_unknown_symptoms(client):
     client.post("/api/auth/login", json={"identifier": "ai-unknown@example.test", "password": "long-test-password"})
     response = client.post("/api/ai/assessments", json={"symptoms": ["made_up_symptom"]})
     assert response.status_code == 400
+
+
+def test_web_login_pages_and_patient_assessment_history(client):
+    assert client.get("/login").status_code == 200
+    assert client.get("/register").status_code == 200
+    registration = client.post("/api/auth/register/patient", json={
+        "full_name": "Web Patient", "email": "web-patient@example.test", "password": "long-test-password"
+    })
+    client.post("/api/auth/login", json={"identifier": registration.json["patient_id"], "password": "long-test-password"})
+    response = client.post("/predict", data={"symptoms": "headache,nausea"})
+    assert response.status_code == 200
+    assert b"Saved to your patient record" in response.data
+    saved = client.get("/api/ai/assessments")
+    assert saved.status_code == 200
+    assert len(saved.json["assessments"]) == 1
+    assert b"Saved AI symptom assessments" in client.get("/dashboard/patient").data

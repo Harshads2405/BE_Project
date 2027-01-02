@@ -2,7 +2,7 @@
 
 import os
 from datetime import datetime, timedelta
-from flask import Flask, request, render_template, jsonify, g
+from flask import Flask, request, render_template, jsonify, g, redirect, url_for
 from flask_login import LoginManager
 from flask_login import current_user, login_required
 from flask_migrate import Migrate
@@ -211,6 +211,23 @@ def render_home(**context):
     return render_template('index.html', **context)
 
 
+def save_web_assessment(symptoms, possible_conditions, urgent_guidance=None):
+    """Persist assessments submitted by a logged-in patient from the web form."""
+    if not current_user.is_authenticated or current_user.role != 'patient' or not current_user.patient_profile:
+        return None
+    assessment = AIAssessment(
+        patient_id=current_user.patient_profile.id,
+        requested_by_user_id=current_user.id,
+        symptoms=symptoms,
+        possible_conditions=possible_conditions,
+        model_version=MODEL_VERSION,
+        urgent_guidance=urgent_guidance,
+    )
+    db.session.add(assessment)
+    db.session.commit()
+    return assessment.id
+
+
 
 
 # creating routes========================================
@@ -219,6 +236,20 @@ def render_home(**context):
 @app.route("/")
 def index():
     return render_home()
+
+
+@app.get('/login')
+def login_page():
+    if current_user.is_authenticated:
+        return redirect(url_for('patient_dashboard_page' if current_user.role == 'patient' else 'index'))
+    return render_template('account.html', mode='login')
+
+
+@app.get('/register')
+def register_page():
+    if current_user.is_authenticated:
+        return redirect(url_for('index'))
+    return render_template('account.html', mode='register')
 
 
 @app.get('/healthz')
@@ -264,7 +295,9 @@ def home():
                 message = ("Emergency warning: symptoms such as " +
                            ", ".join(emergency) +
                            " can require urgent medical attention. Call local emergency services or seek urgent care now.")
-                return render_home(emergency_message=message, selected_symptoms=user_symptoms)
+                assessment_id = save_web_assessment(user_symptoms, [], message)
+                return render_home(emergency_message=message, selected_symptoms=user_symptoms,
+                                   assessment_id=assessment_id)
             if len(set(user_symptoms)) < MIN_SYMPTOMS:
                 message = ("More information is needed. Please select at least "
                            f"{MIN_SYMPTOMS} symptoms; one symptom is not enough for a reliable result.")
@@ -274,10 +307,12 @@ def home():
             if possible_diseases[0]['needs_more_information']:
                 message = ("The model is uncertain and will not force a diagnosis. "
                            "Please answer more questions or consult a qualified clinician.")
+                assessment_id = save_web_assessment(user_symptoms, possible_diseases, message)
                 return render_home(message=message, possible_diseases=possible_diseases,
                                    next_questions=possible_diseases[0]['next_questions'],
                                    selected_symptoms=user_symptoms,
-                                   uncertainty=possible_diseases[0]['uncertainty'])
+                                   uncertainty=possible_diseases[0]['uncertainty'],
+                                   assessment_id=assessment_id)
             predicted_disease = possible_diseases[0]['disease']
             dis_des, precautions, medications, rec_diet, workout = helper(predicted_disease)
 
@@ -285,12 +320,14 @@ def home():
             for i in precautions[0]:
                 my_precautions.append(i)
 
+            assessment_id = save_web_assessment(user_symptoms, possible_diseases)
             return render_home(predicted_disease=predicted_disease,
                                    possible_diseases=possible_diseases, dis_des=dis_des,
                                    my_precautions=my_precautions, medications=medications, my_diet=rec_diet,
                                    workout=workout,
                                    uncertainty=possible_diseases[0]['uncertainty'],
-                                   selected_symptoms=user_symptoms)
+                                   selected_symptoms=user_symptoms,
+                                   assessment_id=assessment_id)
     
     return render_home()
 

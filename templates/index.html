@@ -53,6 +53,15 @@
                 <li class="nav-item"><a class="nav-link" href="/developer">Developer</a></li>
                 <li class="nav-item"><a class="nav-link" href="/blog">Blog</a></li>
             </ul>
+            <div class="d-flex align-items-center gap-2">
+                {% if current_user.is_authenticated %}
+                {% if current_user.role == 'patient' %}<a class="btn btn-sm btn-outline-light" href="/dashboard/patient">My dashboard</a>{% endif %}
+                <button class="btn btn-sm btn-outline-warning" type="button" id="logoutLink">Log out</button>
+                {% else %}
+                <a class="btn btn-sm btn-outline-light" href="/login">Log in</a>
+                <a class="btn btn-sm btn-success" href="/register">Create account</a>
+                {% endif %}
+            </div>
         </div>
     </div>
 </nav>
@@ -72,6 +81,13 @@
     {% endif %}
     {% if message %}
     <div class="alert alert-warning notice" role="alert">{{ message }}</div>
+    {% endif %}
+    {% if assessment_id %}
+    <div class="alert alert-success notice" role="status">Saved to your patient record. <a href="/dashboard/patient" class="alert-link">View your assessment history</a>.</div>
+    {% elif current_user.is_authenticated and current_user.role == 'patient' %}
+    <div class="alert alert-light border notice">You are signed in. Completed assessments will be saved to your patient record.</div>
+    {% else %}
+    <div class="alert alert-light border notice">Log in or create a patient account to save assessments and view your history.</div>
     {% endif %}
 
     <section class="assessment-card p-3 p-md-4 mb-4" aria-labelledby="assessment-title">
@@ -201,6 +217,12 @@
         };
         recognition.onerror = () => document.getElementById('transcription').textContent = 'Voice input could not be used. Please select symptoms manually.';
         recognition.start();
+    });
+    const logoutLink = document.getElementById('logoutLink');
+    if (logoutLink) logoutLink.addEventListener('click', async () => {
+        const csrf = await fetch('/api/auth/csrf').then(response => response.json());
+        await fetch('/api/auth/logout', { method: 'POST', headers: { 'X-CSRF-Token': csrf.csrf_token } });
+        window.location.href = '/';
     });
 })();
 </script>
